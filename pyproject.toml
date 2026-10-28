@@ -1,0 +1,20 @@
+[project]
+name = "rrm"
+version = "0.1.0"
+description = "Relational Rewrite Model: metabolism-first artificial life on hereditarily finite multisets"
+requires-python = ">=3.11"
+dependencies = ["networkx>=3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "sympy>=1.12"]   # sympy: Matula oracle and equivalence tests only
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["rrm"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
