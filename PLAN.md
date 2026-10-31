@@ -39,10 +39,12 @@ Each gate must pass before later stages mean anything.
 | 4 Attractors | Linear (n = 1) vs second-order (n ≥ 2) catalysis; vary leak | n = 1: one steady composition. n ≥ 2, low leak: two or more, never above 2^τ | Distinct steady compositions from ~100 starts; τ; loop gain | Fewer than 2 → no memory; stop |
 | 5 Heredity and selection | Push into the other attractor; then a fixed-size noisy population | State persists across divisions only with n ≥ 2; faster attractor takes over faster than drift | Generations until forgotten; takeover vs no-selection control | — |
 | 6 Capacity | N independent switch modules; vary P, leak, persistence T | Patterns = Σ_{k<K} C(N,k); capacity ∝ P/(F·ln NT); each halving of leak adds a fixed number of bits | Viable stable patterns; flip time vs copy number; capacity vs P, leak, T | — |
-| 7 Cost vs crosstalk | Let modules share subtree shapes | The real bound is the smaller of the cost and specificity limits | Capacity with and without shared shapes | — |
+| 7 Cost vs crosstalk | Let modules share subtree shapes | The real bound is the smaller of the cost and specificity limits | Capacity with and without shared shapes; **burden**: drop in one module's on-probability when another is added at fixed food (Theorem 1 caps it near K/N); **crosstalk**: P(A and B) − P(A)·P(B) across compartments | — |
 | 8 Crossover | Template-copy rule with per-node error u | Templates beat switches iff u < u* (Theorem 3) | Maintained information vs u, both modes | — |
 
 **What RRM can answer that the literature can't:** Stage 7. The cost limit (Gyorgy 2019; Theorem 1 here) and the crosstalk limit (Huntley, Murugan & Brenner 2016) are each published but never compared in one system. RRM's open-ended space of shapes makes crosstalk unavoidable.
+
+Both Stage 7 metrics come from [Restrepo Sierra et al. 2026](https://doi.org/10.1038/s41467-026-69531-9), a 6-gene synthetic cell in vesicles. Adding the DNA-copying module cut lipid-making vesicles from 38% to 18% (burden). Both modules co-occurred in 8.5% of vesicles against 7.2% expected if independent (crosstalk ≈ 0).
 
 ## Status
 

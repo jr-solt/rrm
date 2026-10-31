@@ -2,6 +2,31 @@
 
 Newest first.
 
+## 2026-10-31 — Restrepo Sierra et al. 2026: a 6-gene synthetic cell
+
+[Restrepo Sierra, Ramirez Gomez, van Tongeren, Sierra Heras, Danelon (2026)](https://doi.org/10.1038/s41467-026-69531-9), *Nat Commun* 17:2727. Vesicles running PURE (purified E. coli protein-making machinery) with a 9.6 kb linear genome of 6 genes: φ29 polymerase and terminal protein (the genome copies itself), and 4 Kennedy-pathway enzymes that make the membrane lipid phosphatidylserine (PS) from supplied oleoyl-CoA and glycerol-3-phosphate.
+
+| Result | Value |
+| --- | --- |
+| Vesicles imaged | ~34,000 |
+| Both modules active | 8.5% (~30% with a plasmid-derived template) |
+| DNA only / PS only / neither | 31% / 10% / 51% |
+| DNA amplification | ~10×, whole genome |
+| PS share of membrane | ~0.7% mean, up to ~7% |
+| Growth, division | None, none |
+| Evolution | One sort-and-recover cycle (cell sorter + PCR, run by the experimenters) |
+
+**Bearing on our work.**
+
+- **Not closed (Rosen).** The genome makes 6 of roughly 100 protein types in the vesicle. Ribosomes, energy supply and precursors are supplied. Part of f and the DNA copying are encoded; Φ is entirely external.
+- **P1, closed systems halt.** Both modules plateau after ~6 h: a batch with no inflow, i.e. our Stage 1 failure in wet form.
+- **Noise at small P.** Random loading of a few copies per vesicle sets each vesicle's outcome, not an attractor.
+- **Budget without crosstalk.** Adding the DNA genes cuts PS-active vesicles from 38% to 18%; DNA-active fall only from 45% to 40%. Yet both co-occur in 8.5% of vesicles against 7.2% if independent (40% × 18%). Theorem 1's budget term, qualitatively.
+- **Template regime by import.** A proofreading phage polymerase (insertion discrimination 10⁴–10⁶ before proofreading; [Esteban, Salas, Blanco 1993](https://pubmed.ncbi.nlm.nih.gov/8428945/), *J Biol Chem* 268:2719). Consistent with u < u*; silent on the crossover.
+- **Novelty.** Unaffected: nothing on switch capacity, the crossover or the P/Nₑ thresholds.
+
+**Taken into PLAN.md, Stage 7:** burden (drop in one module's on-probability when another is added at fixed food) and crosstalk (P(A and B) − P(A)·P(B) across compartments).
+
 ## 2026-10-28 — Stage 1 result: `Transport` coarsens
 
 `python experiments/stage1_flow.py`, three seeds:
