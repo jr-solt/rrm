@@ -1,6 +1,6 @@
 from collections import Counter
 
-from rrm.kernels import Transport
+from rrm.kernels import Bud, Transport
 from rrm.sim import Params, World
 from rrm.store import EMPTY, Store
 
@@ -44,3 +44,14 @@ def test_division_partitions_and_culls():
     assert divs
     assert len(w.comps) <= 4
     assert all(c.size() < 30 for c in w.comps)
+
+
+def test_unary_kernel_in_closed_compartment():
+    s = Store()
+    f = food(s)
+    w = World(s, [Transport(), Bud()], Params(), [Counter({f[0]: 5, f[1]: 5, f[2]: 5})], seed=4)
+    L0 = w.leaves()
+    w.run(t_end=20, max_events=3000)
+    kinds = {e.kind for e in w.log}
+    assert {"transport", "bud"} <= kinds
+    assert w.leaves() == L0

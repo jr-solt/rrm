@@ -21,7 +21,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .kernels import Firing, PairKernel
+from .kernels import Firing, Kernel
 from .store import Store
 
 
@@ -55,7 +55,7 @@ class Event:
 
 
 class World:
-    def __init__(self, store: Store, kernels: list[PairKernel], params: Params,
+    def __init__(self, store: Store, kernels: list[Kernel], params: Params,
                  compartments: list[Counter], seed: int = 0) -> None:
         self.store = store
         self.kernels = kernels
@@ -82,23 +82,32 @@ class World:
         return self.store.intern(comp.contents)
 
     # -- propensities --------------------------------------------------------
-    def _pair_channels(self, comp: Compartment):
+    def _kernel_channels(self, comp: Compartment):
+        """(propensity, (kernel, a, b)) for every live redex; b is None for unary kernels."""
         items = sorted(comp.contents.items())   # storage-order iteration only
+        unary = [k for k in self.kernels if k.arity == 1]
+        pair = [k for k in self.kernels if k.arity == 2]
         for x in range(len(items)):
             a, ma = items[x]
+            for k in unary:
+                r = k.rate(self.store, a, comp.contents)
+                if r > 0:
+                    yield r * ma, (k, a, None)
+            if not pair:
+                continue
             for y in range(x, len(items)):
                 b, mb = items[y]
                 copies = ma * (ma - 1) // 2 if a == b else ma * mb
                 if copies == 0:
                     continue
-                for k in self.kernels:
+                for k in pair:
                     r = k.rate(self.store, a, b, comp.contents)
                     if r > 0:
                         yield r * copies, (k, a, b)
 
     def _channels(self):
         for ci, comp in enumerate(self.comps):
-            for r, payload in self._pair_channels(comp):
+            for r, payload in self._kernel_channels(comp):
                 yield r, ("kernel", ci, payload)
             if self.p.inflow > 0 and self.p.food:
                 yield self.p.inflow, ("inflow", ci, None)
@@ -120,7 +129,8 @@ class World:
         comp = self.comps[ci]
         if kind == "kernel":
             k, a, b = payload
-            f = k.fire(self.store, a, b, comp.contents, self.rng)
+            f = (k.fire(self.store, a, comp.contents, self.rng) if b is None
+                 else k.fire(self.store, a, b, comp.contents, self.rng))
             comp.contents.subtract(f.consumed)
             comp.contents.update(f.produced)
             comp.contents = +comp.contents

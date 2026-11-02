@@ -50,4 +50,10 @@ Each gate must pass before later stages mean anything.
 | --- | --- |
 | Step zero: repo, DAG store, stochastic engine, flow, compartments, catalysis hook, instrumentation | Done |
 | Stage 1 with `Transport` | **Gate failed: coarsens** (see NOTES.md) |
-| Stage 1 with transport + an object-creating move | Next |
+| Stage 1 with transport + unwrap (`Bud(wrap=False)`) | **Gate failed: grinds to dust** |
+| Stage 1 with transport + budding (`Bud`) | Gate passes on its wording, but the child pool is conserved: regrouping only, no new structure (see NOTES.md) |
+| Stage 1 with transport + unwrap + engulf | **Gate failed: dust** (internal nodes only fall) |
+| Stage 1 with transport + bud + unwrap + engulf | **Gate failed: runaway wrapping** (adjacent transport can't always undo a bud) |
+| Stage 1 with free transport (no adjacency) + bud + unwrap + engulf | **Gate passes; child pool changes.** Every move has its reverse; stationary to t = 1000; engulf k sets condensed / fluid / evaporated phase. Catalyst present in 1–2% of catalysed firings (see NOTES.md) |
+| Stage 1 with local (two-sided adjacency) transport + bud + unwrap + engulf | **Gate passes; child pool changes; locality kept.** Every move has its reverse; stationary to t = 1000 at every engulf k tried; no dust phase |
+| Stage 2 with the local set, engulf k = 0.1 (free set as comparison) | Next |

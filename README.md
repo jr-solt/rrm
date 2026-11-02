@@ -11,7 +11,7 @@ Metabolism-first artificial life on hereditarily finite multisets (unordered roo
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                                   # 15 tests, ~5 s
+pytest                                   # 24 tests, ~10 s
 python experiments/stage1_flow.py        # Stage 1 gate
 ```
 
@@ -20,7 +20,7 @@ python experiments/stage1_flow.py        # Stage 1 gate
 | Path | What it is |
 | --- | --- |
 | `rrm/store.py` | Hash-consed DAG of multisets. ID 0 is the empty multiset (a leaf). Union, shared part (Matula gcd) and removal (Matula division), plus a Matula bridge for validation |
-| `rrm/kernels.py` | Stochastic pair kernels: `Transport`, and `Catalysed` (rate depends on a catalyst in the compartment: steepness `n`, leak `k0`) |
+| `rrm/kernels.py` | Stochastic kernels: `Transport` (pair), `Bud` (unary: budding, or unwrap with `wrap=False`), `Engulf` (pair: the reverse of unwrap), and `Catalysed` (rate depends on a catalyst in the compartment: steepness `n`, leak `k0`) |
 | `rrm/sim.py` | Gillespie engine: compartments (a node whose children are its contents), food inflow, dilution, division, population cap |
 | `rrm/measure.py` | Firing rate, branching ratio, Hordijk–Steel max RAF, attractor counting, τ (positive-circuit hitting set), residence times |
 | `rrm/legacy.py` | July's synchronous condensation ported to the DAG; regression only |
@@ -34,4 +34,4 @@ Interned IDs are bookkeeping, not physics. A kernel may test IDs for equality an
 
 ## Status
 
-Step zero is done: the engine is stochastic, open at the boundary, and supports catalysis and compartments. Stage 1 ran and **failed the gate**: `Transport` coarsens a closed compartment to 2–3 giant objects, because it can only reduce object count. See `NOTES.md` → "Stage 1 result". Next step: add a move that creates objects, then rerun Stage 1.
+Step zero is done: the engine is stochastic, open at the boundary, and supports catalysis and compartments. Stage 1 has run with seven kernel sets (`NOTES.md`, 2026-10-28 to 2026-11-02). Two pass and also change the child pool, both built from transport + bud + unwrap + engulf. In the *free* set transport ignores adjacency. In the *local* set every move must keep its participants adjacent before and after. Both are reversible move by move and stationary, but only the local set keeps shape-defined locality and has no dust phase. Next step: Stage 2 (catalysis graph, max RAF) with the local set.
