@@ -1,6 +1,8 @@
 """Instrumentation for the test plan (PLAN.md).
 
   firing_rate        events per unit time, by kind, in windows       (stage 1)
+  census /
+  monotone_report    candidate monotone quantities over a run        (stage 1)
   redex_count /
   branching_ratio    new redexes created per firing (July's b)       (stage 1)
   max_raf            Hordijk-Steel maximal RAF of a reaction set     (stage 2)
@@ -16,12 +18,24 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from .sim import Event, World
+from .store import EMPTY
 
 
 # -- stage 1 ---------------------------------------------------------------------
-def firing_rate(log: list[Event], window: float, kinds: set[str] | None = None):
-    """[(window_start, rate)] for events whose kind is in `kinds` (None = all kernels)."""
+def firing_rate(log: list[Event], window: float, kinds: set[str] | None = None,
+                t_end: float | None = None):
+    """[(window_start, rate)] for events whose kind is in `kinds` (None = all kernels).
+
+    Without t_end the last window is partial (it ends at the last event), so
+    its rate is biased low. With t_end, exactly the complete windows in
+    [0, t_end) are returned, zero after the system halts."""
     sel = [e.t for e in log if (e.firing is not None if kinds is None else e.kind in kinds)]
+    if t_end is not None:
+        counts = [0] * int(t_end // window)
+        for t in sel:
+            if t < len(counts) * window:
+                counts[int(t // window)] += 1
+        return [(i * window, n / window) for i, n in enumerate(counts)]
     if not sel:
         return []
     out, t0, n = [], 0.0, 0
@@ -34,9 +48,45 @@ def firing_rate(log: list[Event], window: float, kinds: set[str] | None = None):
     return out
 
 
+def census(world: World, ci: int) -> dict[str, int]:
+    """Candidate monotone quantities of compartment ci. Transport alone was
+    monotone in `objects`; unwrap is suspected monotone in `internal` and
+    `free_leaves`. Leaves are conserved by construction and listed as a check."""
+    s, comp = world.store, world.comps[ci].contents
+    items = list(comp.items())
+    adj = 0
+    for x, (a, ma) in enumerate(items):
+        for b, mb in items[x + 1:]:
+            if s.adjacent(a, b):
+                adj += ma * mb
+        if s.adjacent(a, a):
+            adj += ma * (ma - 1) // 2
+    return {
+        "objects": sum(comp.values()),
+        "leaves": sum(m * s.leaves(i) for i, m in items),
+        "internal": sum(m * (s.nodes(i) - s.leaves(i)) for i, m in items),
+        "free_leaves": comp.get(EMPTY, 0),
+        "max_depth": max((s.depth(i) for i in comp), default=0),
+        "shapes": len(comp),
+        "adjacent_pairs": adj,
+    }
+
+
+def monotone_report(series: list[dict[str, int]]) -> dict[str, tuple[int, int]]:
+    """For each quantity, (steps where it rose, steps where it fell). A quantity
+    with zero in either slot moved in one direction only: a candidate monotone."""
+    out = {}
+    for key in series[0]:
+        vals = [d[key] for d in series]
+        up = sum(1 for x, y in zip(vals, vals[1:]) if y > x)
+        down = sum(1 for x, y in zip(vals, vals[1:]) if y < x)
+        out[key] = (up, down)
+    return out
+
+
 def redex_count(world: World, ci: int) -> int:
-    """Copy-pairs in compartment ci with nonzero rate under any kernel."""
-    return sum(1 for _ in world._pair_channels(world.comps[ci]))
+    """Redexes (objects or copy-pairs) in compartment ci with nonzero rate under any kernel."""
+    return sum(1 for _ in world._kernel_channels(world.comps[ci]))
 
 
 def branching_ratio(world: World, events: int) -> float:

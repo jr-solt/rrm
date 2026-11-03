@@ -1,6 +1,6 @@
 from collections import Counter
 
-from rrm.measure import Reaction, count_attractors, max_raf, residence_times, tau
+from rrm.measure import Reaction, count_attractors, firing_rate, max_raf, residence_times, tau
 
 
 def R(reac, prod, cat):
@@ -31,3 +31,12 @@ def test_residence_times():
     series = [(0, 0), (1, 10), (2, 9), (3, 1), (4, 0), (6, 10)]
     r = residence_times(series, low=2, high=8)
     assert r["low"] == [1, 3] and r["high"] == [2]
+
+
+def test_firing_rate_complete_windows():
+    from rrm.sim import Event
+    from rrm.kernels import Firing
+    log = [Event(t, "k", 0, firing=Firing("k", [], [])) for t in (0.5, 1.5, 2.5, 10.1)]
+    assert firing_rate(log, 1.0)[-1] == (10.0, 1.0)      # partial window, no t_end
+    r = firing_rate(log, 1.0, t_end=5.0)
+    assert [x for _, x in r] == [1, 1, 1, 0, 0]

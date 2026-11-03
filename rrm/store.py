@@ -69,6 +69,10 @@ class Store:
     def depth(self, i: int) -> int:
         return self._depth[i]
 
+    def width(self, i: int) -> int:
+        """Child copies (with multiplicity)."""
+        return sum(m for _, m in self._children[i])
+
     def nodes(self, i: int) -> int:
         """Materialised tree nodes (not DAG nodes)."""
         return self._nodes[i]
