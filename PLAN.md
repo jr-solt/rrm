@@ -25,7 +25,7 @@ Tree nesting gives compartments for free: a node is a container; its children mu
 | Leak k⁰ | Rate with no catalyst | `Catalysed.k0` |
 | Switch on / off | A self-catalysing shape at high / low multiplicity | (Stage 4) |
 | Noise F | Stochastic firing; random partition at division | `World` |
-| Template, error u | A subtree-copy rule with per-node error | (Stage 8) |
+| Template, error u | Templated joining: a shape catalyses the joining of pieces matching its complement, with per-node error | (Stage 8) |
 
 ## Stages and gates
 
@@ -40,7 +40,7 @@ Each gate must pass before later stages mean anything.
 | 5 Heredity and selection | Push into the other attractor; then a fixed-size noisy population | State persists across divisions only with n ≥ 2; faster attractor takes over faster than drift | Generations until forgotten; takeover vs no-selection control | — |
 | 6 Capacity | N independent switch modules; vary P, leak, persistence T | Patterns = Σ_{k<K} C(N,k); capacity ∝ P/(F·ln NT); each halving of leak adds a fixed number of bits | Viable stable patterns; flip time vs copy number; capacity vs P, leak, T | — |
 | 7 Cost vs crosstalk | Let modules share subtree shapes | The real bound is the smaller of the cost and specificity limits | Capacity with and without shared shapes; **burden**: drop in one module's on-probability when another is added at fixed food (Theorem 1 caps it near K/N); **crosstalk**: P(A and B) − P(A)·P(B) across compartments | — |
-| 8 Crossover | Template-copy rule with per-node error u | Templates beat switches iff u < u* (Theorem 3) | Maintained information vs u, both modes | — |
+| 8 Templates | Templated joining: a shape catalyses the joining of pieces that match its complement, with steepness n and per-node error u; feed food with and without a bias toward one shape | n = 1: no shape memory; n > 1: each shape a stable state at equal cost; a food bias picks which shape ignites; templates beat switches iff Theorem 3′ holds | Bits per node of the stable repertoire; ignition vs supply and bias; maintained information vs u, both modes | — |
 
 **What RRM can answer that the literature can't:** Stage 7. The cost limit (Gyorgy 2019; Theorem 1 here) and the crosstalk limit (Huntley, Murugan & Brenner 2016) are each published but never compared in one system. RRM's open-ended space of shapes makes crosstalk unavoidable.
 

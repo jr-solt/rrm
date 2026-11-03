@@ -2,6 +2,19 @@
 
 Newest first.
 
+## 2026-11-03 — Theory: how templates ignite (Test 13), and what it asks of Stage 8
+
+From the doc ([Closure, Attractors and the Life Continuum](https://claude.ai/artifact/Y9TLjNDQijGDKB4UKb6eZh), section "Extension: how templates ignite"). Test 13 is a mean-field templated-ligation model outside this repo: binary strands, each made on its complement, copying rate ∝ (pair concentration)^n, building blocks supplied by metabolism.
+
+- **A template is a switch indexed by sequence.** n = 1 gives no memory (the best copier always wins). With n > 1, each sequence is its own stable state, and every state costs the same, so Theorem 1's cost ceiling doesn't apply. Memory reaches 0.88 bits per nucleotide (the maximum at L = 8) when every sequence copies alike, and 0.38 / 0.67 / 0.86 at n = 1.5 / 2 / 3 when folding strands copy worse.
+- **Supply switches copying on; a bias picks the winner.** No winner appears from uniform untemplated synthesis (first-order transition). With untemplated synthesis at 1% of supply biased 100× toward one pair, copying ignites and that pair wins, though it copies about half as well as the best. A metabolic state's composition gets written into a sequence.
+- **Memory resists improvement.** A better template needs 18–41% of the incumbent's mass to take over at n = 1.5–3.
+- Fidelity: tolerable error per position ≈ 0.45–0.65 / L, like Eigen at s ≈ 1.
+
+Also new in the doc since 10-31: Theorem 3′ in two cases (copier kept by metabolism vs written in the template; Test 11) and the selective advantage derived from the growth law (Test 12: s ≈ 0.01–0.16, not 1–10, which tightens the crossover 5–60×).
+
+**For Stage 8 (PLAN.md updated).** The template rule should be templated joining: a shape catalyses the joining of pieces that match its complement, with steepness n set by catalyst multiplicity, the same mechanism as `Catalysed`. Then measure bits per node of the stable repertoire, ignition against supply and a food bias, and the invasion threshold of a better template. RRM's open shape space makes "how evenly are shapes copied" a measurement rather than an assumption.
+
 ## 2026-11-02 — Locality kept: two-sided adjacency
 
 Question: does free transport lose emergent locality? Yes. Without adjacency, everything in a compartment can react with everything; who interacts with whom no longer depends on shape. But adjacency wasn't the problem. The problem was checking it only *before* a move. A move could break adjacency, and then its reverse was barred.
