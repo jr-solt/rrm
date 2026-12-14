@@ -2,6 +2,19 @@
 
 Newest first.
 
+## 2026-12-14 — Space: partners must touch
+
+`rrm.spatial.SpatialWorld` puts the top-level objects of one compartment on a 2D box as discs (radius ∝ √leaves) that diffuse (D ∝ 1/r), reflect off the walls and don't overlap. Pair channels (transport, engulf) exist only for pairs whose gap is ≤ `reach`; unary ones (bud, unwrap) as before. Motion is operator-split: positions are frozen for `dt`, Gillespie runs on the contact list, then one Brownian step. Seeded and chunking-invariant. Catalysis still reads the whole box (not yet local).
+
+`experiments/spatial_stage1.py`, local set, closed, 64 leaves, k = 0.1, t < 200, seeds 0–2:
+
+| | firing per window | objects | internal | depth | one-way |
+|---|---|---|---|---|---|
+| well-mixed | 24 → 14 | 32 → 3–7 | 72 → 34–42 | 3 → 6–14 | none |
+| spatial (box 30, reach 0.5) | ~20, flat | 32 → 44–51 | 72 → 58–70 | 3 → 3–4 | none |
+
+Every pair event's gap is ≤ 0.50. Space keeps firing and shows no monotone, but it suppresses condensation: engulf needs contact, and a giant meets few partners per unit time, so the dish stays a gas of small objects instead of collapsing into a few deep ones. Box size now plays the role ENGULF_K played (an inverse density).
+
 ## 2026-11-02 — Locality kept: two-sided adjacency
 
 Question: does free transport lose emergent locality? Yes. Without adjacency, everything in a compartment can react with everything; who interacts with whom no longer depends on shape. But adjacency wasn't the problem. The problem was checking it only *before* a move. A move could break adjacency, and then its reverse was barred.
