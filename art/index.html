@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Detailed Balance</title>
-    <meta name="claude:search" content="A live generative-art view of a stochastic rewrite system on nested multisets: boxes inside boxes drift in a round dish while four reversible moves (transport, budding, unwrap, engulf) shuffle them, each move leaving a coloured ink trail. Sliders change the engulf rate, food inflow and dilution to move the dish between condensed, fluid and evaporated phases. Resembles a petri dish or particle simulation drawn as nested circles.">
+    <meta name="claude:search" content="A live generative-art view of a stochastic rewrite system on nested multisets: boxes inside boxes drift in a round dish while four reversible moves (transport, budding, unwrap, engulf) shuffle them, each move leaving a glowing ink-wash trail on a night-blue ground. Sliders change the engulf rate, food inflow and dilution to move the dish between condensed, fluid and evaporated phases. Resembles a petri dish or particle simulation drawn as nested circles.">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,17 +91,17 @@
         .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .legend { list-style: none; font-size: 13px; line-height: 1.45; color: #4a4843; }
         .legend li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; margin-bottom: 9px; }
-        .legend i { width: 14px; height: 3px; border-radius: 2px; margin-top: 9px; }
+        .legend i { width: 14px; height: 4px; box-shadow: 0 0 0 1px rgba(20,20,19,0.15); border-radius: 2px; margin-top: 9px; }
         .legend b { font-weight: 600; color: var(--anthropic-dark); }
         .legend code { font-family: 'Courier New', monospace; font-size: 12px; }
         .canvas-area { flex: 1; display: flex; align-items: flex-start; justify-content: center; min-width: 0; }
         #canvas-container {
             width: 100%; max-width: min(1000px, calc(100vh - 40px)); border-radius: 12px; overflow: hidden;
             position: sticky; top: 20px;
-            box-shadow: 0 20px 40px rgba(20, 20, 19, 0.1); background: #faf9f5;
+            box-shadow: 0 20px 40px rgba(20, 20, 19, 0.25); background: #070a14;
         }
         #canvas-container canvas { display: block; width: 100% !important; height: auto !important; }
-        .loading { display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--anthropic-mid-gray); aspect-ratio: 1; }
+        .loading { display: flex; align-items: center; justify-content: center; font-size: 18px; color: #8f9bbd; aspect-ratio: 1; }
         @media (max-width: 860px) {
             .container { flex-direction: column-reverse; padding: 12px; }
             .sidebar { width: 100%; }
@@ -195,13 +195,13 @@
             <div class="control-section">
                 <h3>Reading it</h3>
                 <ul class="legend">
-                    <li><i style="background:#4f86bd"></i><span><b>Transport</b> moves a child to an adjacent box. <code>A+{c}, b → A, b+{c}</code></span></li>
-                    <li><i style="background:#d97757"></i><span><b>Bud</b> sheds a duplicate child in a new membrane. <code>A+{c} → A, {c}</code></span></li>
-                    <li><i style="background:#6f8a4a"></i><span><b>Unwrap</b> lets a child out bare. <code>A+{c} → A, c</code></span></li>
-                    <li><i style="background:#8a5a83"></i><span><b>Engulf</b> swallows a sibling, undoing unwrap. <code>a, b → a+{b}</code></span></li>
-                    <li><i style="background:#b0aea5"></i><span><b>Food</b> drips in at the rim; dilution fades objects out.</span></li>
+                    <li><i style="background:#60c8ff"></i><span><b>Transport</b> moves a child to an adjacent box. <code>A+{c}, b → A, b+{c}</code></span></li>
+                    <li><i style="background:#ff8a65"></i><span><b>Bud</b> sheds a duplicate child in a new membrane. <code>A+{c} → A, {c}</code></span></li>
+                    <li><i style="background:#96e678"></i><span><b>Unwrap</b> lets a child out bare. <code>A+{c} → A, c</code></span></li>
+                    <li><i style="background:#be8cff"></i><span><b>Engulf</b> swallows a sibling, undoing unwrap. <code>a, b → a+{b}</code></span></li>
+                    <li><i style="background:#c8d2e6"></i><span><b>Food</b> drips in at the rim; dilution fades objects out.</span></li>
                 </ul>
-                <div class="hint">Membrane tone darkens with nesting height. Colour never comes from identity: IDs are bookkeeping, not physics.</div>
+                <div class="hint">Membrane hue climbs with nesting height, aqua through violet to gold; membranes wobble and reach toward a partner as a move fires. Colour never comes from identity: IDs are bookkeeping, not physics.</div>
             </div>
 
             <div class="control-section">
@@ -244,10 +244,12 @@
     let UNIT = 9;                    // px per leaf radius; eases so matter fills the dish
     const PAD = 0.42;                // membrane padding per level, in leaf radii
     const COL = {
-        transport: [79, 134, 189], bud: [217, 119, 87], unwrap: [111, 138, 74],
-        engulf: [138, 90, 131], inflow: [176, 174, 165], outflow: [176, 174, 165]
+        transport: [96, 200, 255], bud: [255, 138, 101], unwrap: [150, 230, 120],
+        engulf: [190, 140, 255], inflow: [200, 210, 230], outflow: [200, 210, 230]
     };
-    const INK = [44, 40, 36], PAPER = [250, 249, 245];
+    const INK = [226, 232, 248], NIGHT = [7, 10, 20];
+    // membrane hue by nesting height: aqua → blue → violet → rose → amber → gold
+    const GLOW = [[120, 232, 220], [110, 170, 255], [170, 140, 255], [235, 125, 215], [255, 170, 120], [255, 222, 150]];
 
     // ═══════════════════════════════════════════════════════════════════════
     // SEEDED RNG for the simulation (independent of p5's, so visuals can't perturb history)
@@ -420,40 +422,85 @@
         return (S.lay[id] = { R: R + PAD, ch });
     }
 
-    function membraneTone(h) {
-        // sand at height 1 → umber at height 9+
-        const t = Math.min(1, (h - 1) / 8);
-        return [lerp(214, 92, t), lerp(196, 66, t), lerp(170, 52, t)];
+    function heightColor(h) {
+        const t = Math.min(GLOW.length - 1, (h - 1) * 0.55), i = Math.floor(t), f = t - i;
+        const a = GLOW[i], b = GLOW[Math.min(i + 1, GLOW.length - 1)];
+        return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)];
     }
 
-    function drawShape(g, id, x, y, s, rot, alpha, top) {
+    // A living membrane: noise-wobbled outline that breathes, plus a bulge toward a partner
+    function blob(x, y, r, ph, amp, live) {
+        if (r < 7 && !live) { circle(x, y, 2 * r); return; }
+        const n = Math.min(80, Math.max(18, Math.round(r * 0.75)));
+        const t = millis() * 0.00035;
+        const breath = 1 + 0.02 * Math.sin(t * 5 + ph * 3);
+        const b = live ? live.b : 0, ba = live ? live.ang : 0;
+        beginShape();
+        for (let i = 0; i < n; i++) {
+            const th = i / n * TAU, cx = Math.cos(th), sy = Math.sin(th);
+            let k = breath + amp * (noise(ph + cx * 0.8 + 5, ph + sy * 0.8 + 5, t) - 0.5) * 2;
+            if (b) { const c = Math.cos(th - ba); if (c > 0) k += b * c ** 6; }
+            vertex(x + cx * r * k, y + sy * r * k);
+        }
+        endShape(CLOSE);
+    }
+
+    function drawShape(id, x, y, s, rot, alpha, top, live, ph) {
         const L = layout(id);
         if (id === EMPTY) {
-            g.noStroke();
-            if (top) { g.fill(INK[0], INK[1], INK[2], 230 * alpha); g.circle(x, y, 1.25 * s); }
-            else { g.fill(PAPER[0], PAPER[1], PAPER[2], 245 * alpha); g.stroke(INK[0], INK[1], INK[2], 150 * alpha); g.strokeWeight(Math.max(0.6, 0.12 * s)); g.circle(x, y, 1.15 * s); }
+            noStroke();
+            if (top) { fill(190, 220, 255, 30 * alpha); circle(x, y, 3.6 * s); fill(238, 246, 255, 235 * alpha); circle(x, y, 1.1 * s); }
+            else { fill(225, 240, 255, 190 * alpha); circle(x, y, 0.8 * s); }
             return;
         }
-        const tone = membraneTone(S.H[id]);
-        g.fill(tone[0], tone[1], tone[2], 70 * alpha);
-        g.stroke(INK[0], INK[1], INK[2], (top ? 190 : 120) * alpha);
-        g.strokeWeight(top ? Math.max(1.1, 0.2 * s) : Math.max(0.6, 0.13 * s));
-        g.circle(x, y, 2 * L.R * s);
-        const cr = Math.cos(rot), sr = Math.sin(rot);
-        for (const c of L.ch) {
-            const px = x + (c.x * cr - c.y * sr) * s, py = y + (c.x * sr + c.y * cr) * s;
-            drawShape(g, c.id, px, py, s, rot * 0.6 + 0.4, alpha, false);
+        const col = heightColor(S.H[id]);
+        fill(col[0], col[1], col[2], (top ? 20 : 15) * alpha);
+        stroke(col[0], col[1], col[2], (top ? 215 : 115) * alpha);
+        strokeWeight(top ? Math.max(1.2, 0.2 * s) : Math.max(0.6, 0.12 * s));
+        blob(x, y, L.R * s, ph, top ? 0.09 : 0.06, live);
+        if (top) {            // halo: wide faint strokes of the same outline, added light
+            noFill();
+            for (const [wgt, al] of [[9, 14], [4.5, 30]]) {
+                stroke(col[0], col[1], col[2], al * alpha); strokeWeight(wgt);
+                blob(x, y, L.R * s, ph, 0.09, live);
+            }
         }
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        L.ch.forEach((c, i) => {
+            const px = x + (c.x * cr - c.y * sr) * s, py = y + (c.x * sr + c.y * cr) * s;
+            drawShape(c.id, px, py, s, rot * 0.6 + 0.4, alpha, false, null, ph + i * 1.618 + 3.1);
+        });
+    }
+
+    // Ink-wash brush: a soft bleed, a core stroke and two bristle hairlines
+    function brush(x0, y0, x1, y1, col, w, a) {
+        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+        if (len < 0.3) return;
+        const nx = -dy / len, ny = dx / len;
+        traceG.stroke(col[0], col[1], col[2], a * 0.09); traceG.strokeWeight(w * 3.6); traceG.line(x0, y0, x1, y1);
+        traceG.stroke(col[0], col[1], col[2], a * 0.5); traceG.strokeWeight(w); traceG.line(x0, y0, x1, y1);
+        const j = noise(x0 * 0.02, y0 * 0.02) * 0.9 + 0.6;
+        traceG.stroke(col[0], col[1], col[2], a * 0.32); traceG.strokeWeight(Math.max(0.5, w * 0.26));
+        for (const k of [-1, 1]) { const o = k * w * j; traceG.line(x0 + nx * o, y0 + ny * o, x1 + nx * o, y1 + ny * o); }
+    }
+
+    function reach(o, ang, amt) { o.reach = { ang, amt, t0: millis() }; }
+    function liveOf(o) {
+        if (!o.reach) return null;
+        const e = (millis() - o.reach.t0) / 750;
+        if (e >= 1) { o.reach = null; return null; }
+        const prof = e < 0.2 ? Math.sin(e / 0.2 * HALF_PI) : (1 - (e - 0.2) / 0.8) ** 2;
+        return { b: o.reach.amt * prof, ang: o.reach.ang };
     }
 
     // ═══════════════════════════════════════════════════════════════════════
     // WORLD: one compartment of individual objects, Gillespie timing
     // ═══════════════════════════════════════════════════════════════════════
-    let objs, fliers, ghosts, traceG, food, simT, paused, halted, eventTimes, history, nextSample, uidN;
+    let bgG, objs, fliers, ghosts, traceG, food, simT, paused, halted, eventTimes, history, nextSample, uidN;
 
     function newObj(id, x, y, vx = 0, vy = 0) {
         return { uid: uidN++, sim: id, view: id, x, y, vx, vy, rot: random(TAU), spin: random(-0.004, 0.004),
-                 born: millis(), flash: 0, fcol: null, trail: 0, tcol: null, px: x, py: y, fade: 1 };
+                 born: millis(), ph: random(1000), reach: null, flash: 0, fcol: null, trail: 0, tcol: null, px: x, py: y, fade: 1 };
     }
     const radiusOf = o => layout(o.view).R * UNIT;
 
@@ -538,7 +585,8 @@
             const released = isBud ? S.intern(new Map([[mv.c, 1]])) : mv.c;
             o.sim = rest; o.view = rest;
             const ang = random(TAU), R0 = radiusOf(o);
-            const n = newObj(released, o.x + Math.cos(ang) * R0 * 0.7, o.y + Math.sin(ang) * R0 * 0.7, Math.cos(ang) * 3.2, Math.sin(ang) * 3.2);
+            reach(o, ang, 0.32);
+            const n = newObj(released, o.x + Math.cos(ang) * R0 * 1.05, o.y + Math.sin(ang) * R0 * 1.05, Math.cos(ang) * 3.2, Math.sin(ang) * 3.2);
             const col = isBud ? COL.bud : COL.unwrap;
             n.trail = 1; n.tcol = col; n.flash = 1; n.fcol = col;
             o.flash = 1; o.fcol = col;
@@ -558,6 +606,8 @@
             const src = byId(mv.src, null), dst = src === oa ? ob : oa;
             const newSrc = S.remove(mv.src, mv.c), newDst = S.add(mv.dst, mv.c);
             const from = { x: src.x, y: src.y };
+            reach(src, Math.atan2(dst.y - src.y, dst.x - src.x), 0.22);
+            reach(dst, Math.atan2(src.y - dst.y, src.x - dst.x), 0.14);
             if (newSrc === EMPTY) {
                 objs.splice(objs.indexOf(src), 1);
                 ghosts.push({ o: { ...src }, t0: millis(), pop: true });
@@ -568,6 +618,7 @@
             const mv = pickW(pm.E, pm.Es);
             const host = byId(mv.host, null), guest = host === oa ? ob : oa;
             host.sim = S.add(mv.host, mv.guest);
+            reach(host, Math.atan2(guest.y - host.y, guest.x - host.x), 0.3);
             objs.splice(objs.indexOf(guest), 1);
             fliers.push(makeFlier(guest.view, { x: guest.x, y: guest.y }, host, 'engulf'));
         }
@@ -576,7 +627,7 @@
     function makeFlier(shape, from, to, kind) {
         const d = Math.hypot(to.x - from.x, to.y - from.y);
         return { shape, x0: from.x, y0: from.y, to, kind, t0: millis(), dur: (420 + Math.min(800, d * 1.1)) / Math.sqrt(Math.max(1, params.speed)),
-                 bend: random([-1, 1]) * random(0.18, 0.42), lx: from.x, ly: from.y, rot: random(TAU), done: false };
+                 bend: random([-1, 1]) * random(0.18, 0.42), lx: from.x, ly: from.y, rot: random(TAU), ph: random(1000), done: false };
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -588,6 +639,8 @@
         pixelDensity(1);
         traceG = createGraphics(W, W);
         traceG.pixelDensity(1);
+        bgG = createGraphics(W, W);
+        bgG.pixelDensity(1);
         document.querySelector('.loading')?.remove();
         initializeSystem();
     }
@@ -603,9 +656,30 @@
             const a = random(TAU), r = DISH * 0.82 * Math.sqrt(random());
             objs.push(newObj(f, CX + r * Math.cos(a), CY + r * Math.sin(a)));
         }
+        paintGround();
         simT = 0; halted = false; hazard = -Math.log(1 - rng()); eventTimes = []; history = []; nextSample = 0;
         traceG.clear();
         paused = false; document.getElementById('pause-btn').textContent = 'Pause';
+    }
+
+    function paintGround() {
+        const g = bgG, ctx = g.drawingContext;
+        g.background(NIGHT[0], NIGHT[1], NIGHT[2]);
+        const vg = ctx.createRadialGradient(CX, CY, DISH * 0.9, CX, CY, W * 0.75);
+        vg.addColorStop(0, 'rgba(20,28,60,0.55)'); vg.addColorStop(1, 'rgba(7,10,20,0)');
+        ctx.fillStyle = vg; ctx.fillRect(0, 0, W, W);
+        const dg = ctx.createRadialGradient(CX - 90, CY - 120, 20, CX, CY, DISH);
+        dg.addColorStop(0, '#18244a'); dg.addColorStop(0.7, '#0e1631'); dg.addColorStop(1, '#0a1024');
+        ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(CX, CY, DISH, 0, TAU); ctx.fill();
+        g.noStroke();
+        for (let i = 0; i < 700; i++) {        // drifting motes, seeded
+            const a = random(TAU), r = DISH * Math.sqrt(random());
+            g.fill(180, 205, 255, random(6, 40)); g.circle(CX + r * Math.cos(a), CY + r * Math.sin(a), random(0.6, 2.2));
+        }
+        ctx.shadowBlur = 28; ctx.shadowColor = 'rgba(110,150,255,0.55)';
+        g.noFill(); g.stroke(150, 180, 255, 70); g.strokeWeight(1.6); g.circle(CX, CY, 2 * DISH);
+        ctx.shadowBlur = 0;
+        g.stroke(150, 180, 255, 14); g.strokeWeight(12); g.circle(CX, CY, 2 * DISH - 14);
     }
 
     function zoom() {
@@ -663,28 +737,23 @@
             if (frameCount % every === 0) { traceG.erase(18, 0); traceG.rect(0, 0, W, W); traceG.noErase(); }
         }
 
-        // trails of newborn objects
+        // brush trails of newborn objects
         traceG.strokeCap(ROUND);
         for (const o of objs) {
             if (o.trail > 0.02 && o.tcol) {
-                traceG.stroke(o.tcol[0], o.tcol[1], o.tcol[2], 120 * o.trail);
-                traceG.strokeWeight(1 + 1.6 * o.trail);
-                traceG.line(o.px, o.py, o.x, o.y);
+                brush(o.px, o.py, o.x, o.y, o.tcol, 0.6 + 2.4 * o.trail, 210 * o.trail);
                 o.trail *= 0.955;
             }
         }
 
-        // ground
-        background(PAPER[0], PAPER[1], PAPER[2]);
-        noStroke();
-        for (let k = 0; k < 6; k++) { fill(232, 228, 216, 26); circle(CX, CY + 6, 2 * DISH + 34 - k * 5); }
-        fill(255, 254, 250); stroke(INK[0], INK[1], INK[2], 40); strokeWeight(1.4); circle(CX, CY, 2 * DISH);
-        noFill(); stroke(INK[0], INK[1], INK[2], 14); strokeWeight(10); circle(CX, CY, 2 * DISH - 12);
+        // ground, then ink glowing on top of it
+        image(bgG, 0, 0);
+        blendMode(ADD);
         image(traceG, 0, 0);
 
         // adjacency threads
         if (params.threads > 0) {
-            stroke(INK[0], INK[1], INK[2], 34 * params.threads); strokeWeight(0.8);
+            stroke(150, 180, 255, 30 * params.threads); strokeWeight(0.8);
             for (let i = 0; i < objs.length; i++) for (let j = i + 1; j < objs.length; j++) {
                 const a = objs[i], b = objs[j];
                 if (a.view !== EMPTY && b.view !== EMPTY && adjacent(a.view, b.view)) line(a.x, a.y, b.x, b.y);
@@ -695,7 +764,7 @@
         ghosts = ghosts.filter(g => {
             const t = (millis() - g.t0) / 700;
             if (t >= 1) return false;
-            drawShape(window, g.o.view, g.o.x, g.o.y, UNIT * (g.pop ? 1 + 0.5 * t : 1 - 0.4 * t), g.o.rot, 1 - t, true);
+            drawShape(g.o.view, g.o.x, g.o.y, UNIT * (g.pop ? 1 + 0.5 * t : 1 - 0.4 * t), g.o.rot, 1 - t, true, null, g.o.ph);
             return true;
         });
 
@@ -703,10 +772,10 @@
         const order = [...objs].sort((a, b) => layout(b.view).R - layout(a.view).R);
         for (const o of order) {
             if (o.flash > 0.03 && o.fcol) {
-                noFill(); stroke(o.fcol[0], o.fcol[1], o.fcol[2], 200 * o.flash); strokeWeight(2.2);
-                circle(o.x, o.y, 2 * radiusOf(o) + 10 * (1 - o.flash) + 4);
+                noFill(); stroke(o.fcol[0], o.fcol[1], o.fcol[2], 150 * o.flash); strokeWeight(1.6);
+                circle(o.x, o.y, 2 * radiusOf(o) + 18 * (1 - o.flash) + 6);
             }
-            drawShape(window, o.view, o.x, o.y, UNIT, o.rot, o.fade, true);
+            drawShape(o.view, o.x, o.y, UNIT, o.rot, o.fade, true, liveOf(o), o.ph);
         }
 
         // fliers
@@ -719,11 +788,11 @@
             const x = (1 - t) ** 2 * f.x0 + 2 * (1 - t) * t * mx + t * t * tx;
             const y = (1 - t) ** 2 * f.y0 + 2 * (1 - t) * t * my + t * t * ty;
             const col = COL[f.kind];
-            traceG.stroke(col[0], col[1], col[2], 150); traceG.strokeWeight(1.5);
-            traceG.line(f.lx, f.ly, x, y);
+            const w = (0.7 + 0.9 * Math.sqrt(layout(f.shape).R)) * (0.2 + Math.sin(Math.PI * t) ** 0.7);
+            brush(f.lx, f.ly, x, y, col, w, 200);
             f.lx = x; f.ly = y;
-            drawShape(window, f.shape, x, y, UNIT * (1 - 0.4 * Math.sin(Math.PI * t)), f.rot + t * 2, 0.75 - 0.35 * Math.sin(Math.PI * t), true);
-            noFill(); stroke(col[0], col[1], col[2], 170 * (1 - raw)); strokeWeight(1.6);
+            drawShape(f.shape, x, y, UNIT * (1 - 0.4 * Math.sin(Math.PI * t)), f.rot + t * 2, 0.8 - 0.35 * Math.sin(Math.PI * t), true, null, f.ph);
+            noFill(); stroke(col[0], col[1], col[2], 140 * (1 - raw)); strokeWeight(1.4);
             circle(x, y, 2 * layout(f.shape).R * UNIT + 6);
             if (raw >= 1) {
                 f.done = true;
@@ -731,6 +800,7 @@
             }
         }
         fliers = fliers.filter(f => !f.done);
+        blendMode(BLEND);
 
         drawHud();
     }
@@ -797,7 +867,7 @@
         // bottom-right: sparklines (objects, firing rate)
         if (history.length > 2) {
             const x1 = W - 34, x0 = x1 - 170;
-            spark('objects', history.map(h => h.objects), x0, x1, W - 96, [INK[0], INK[1], INK[2]]);
+            spark('objects', history.map(h => h.objects), x0, x1, W - 96, GLOW[0]);
             spark('firing', history.map(h => h.rate), x0, x1, W - 40, COL.transport);
         }
     }
