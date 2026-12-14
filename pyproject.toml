@@ -3,6 +3,7 @@ name = "rrm"
 version = "0.1.0"
 description = "Relational Rewrite Model: metabolism-first artificial life on hereditarily finite multisets"
 requires-python = ">=3.10"
+license = { text = "MIT" }
 dependencies = ["networkx>=3"]
 
 [project.optional-dependencies]
