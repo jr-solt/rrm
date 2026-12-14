@@ -14,10 +14,11 @@ Model, all of it a design choice (SpaceParams):
     reactions fire (Gillespie over the contacts of that frozen state), then
     every object moves once. The run only stops on these boundaries, so a seed
     gives the same history however run() is chunked
-  * products: a pair firing's products take the places of the consumed objects
-    they share most children with (engulf: the host stays put; transport: each
-    side keeps its place); a unary firing's first product stays and the rest
-    are released touching it at a random angle
+  * products keep the centre of mass, mass = leaves (conserved, intrinsic):
+    two bodies that become one (engulf, transport that empties its source) sit
+    at their mass-weighted centre, so the larger one barely moves whichever is
+    host; a transport keeps each side in place; a unary firing splits along a
+    random axis into touching pieces, the lighter one moving further
   * inflow: food placed uniformly at random; outflow: a random object removed
   * catalysis (Catalysed) still reads the whole box's contents, not the neighbourhood
 
@@ -201,10 +202,17 @@ class SpatialWorld:
         A, B = self.bodies[i], self.bodies[j]
         gap = self.gap(A, B)
         f = k.fire(self.store, A.shape, B.shape, contents, self.rng)
-        # each product takes the place of the consumed body it most resembles: one whose
-        # children it contains first (engulf's host, transport's destination), then overlap
         if len(f.produced) > 2:
             raise RuntimeError("pair firing with more than two products")
+        if len(f.produced) == 1:                              # a merger: at the centre of mass
+            ma, mb = self.store.leaves(A.shape), self.store.leaves(B.shape)
+            (p,) = f.produced
+            placed = [self._new(p, (ma * A.x + mb * B.x) / (ma + mb), (ma * A.y + mb * B.y) / (ma + mb))]
+            self.bodies = [b for n, b in enumerate(self.bodies) if n not in (i, j)] + placed
+            return SpatialEvent(self.t, f.kernel, 0, firing=f, gap=gap, uids=(A.uid, B.uid),
+                                born=tuple(b.uid for b in placed))
+        # two products: each takes the place of the consumed body it most resembles, one
+        # whose children it contains first (transport's destination), then overlap
         slots, placed = [A, B], []
         score = lambda p, q: (self._contains(p, q.shape), self._overlap(p, q.shape))
         for p in sorted(f.produced, key=lambda p: max(score(p, A), score(p, B)), reverse=True):
@@ -218,12 +226,18 @@ class SpatialWorld:
     def _fire_unary(self, k, i: int, contents: Counter) -> SpatialEvent:
         A = self.bodies[i]
         f = k.fire(self.store, A.shape, contents, self.rng)
-        first = self._new(f.produced[0], A.x, A.y)
-        placed = [first]
-        for p in f.produced[1:]:                              # released: touching the remainder
+        if len(f.produced) == 1:
+            placed = [self._new(f.produced[0], A.x, A.y)]
+        elif len(f.produced) == 2:                            # split touching, centre of mass kept
+            p, q = f.produced
+            mp, mq = self.store.leaves(p), self.store.leaves(q)
             ang = self.rng.uniform(0, 2 * math.pi)
-            d = self.radius(first.shape) + self.radius(p)
-            placed.append(self._new(p, A.x + d * math.cos(ang), A.y + d * math.sin(ang)))
+            d = self.radius(p) + self.radius(q)
+            ux, uy = math.cos(ang), math.sin(ang)
+            fp, fq = d * mq / (mp + mq), d * mp / (mp + mq)
+            placed = [self._new(p, A.x - ux * fp, A.y - uy * fp), self._new(q, A.x + ux * fq, A.y + uy * fq)]
+        else:
+            raise RuntimeError("unary firing with more than two products")
         self.bodies = self.bodies[:i] + self.bodies[i + 1:] + placed
         return SpatialEvent(self.t, f.kernel, 0, firing=f, uids=(A.uid,),
                             born=tuple(b.uid for b in placed))

@@ -222,7 +222,7 @@
                     <li><i style="background:#141413"></i><span><b>One cluster, one box.</b> Each connected patch is a free object; small boxes and bare leaves are lone dots.</span></li>
                     <li><i style="background:#141413"></i><span><b>Texture is depth.</b> Ink darkens with nesting: one membrane deep grows thin maze, two coral, three labyrinth, four or more solid with pores.</span></li>
                     <li><i style="background:#141413"></i><span><b>Near means partners.</b> Spatial: two boxes can react only when they touch, so whatever fuses or trades was a neighbour. Well-mixed: boxes are pulled close in proportion to the child shapes they share.</span></li>
-                    <li><i style="background:#141413"></i><span><b>Fusion is engulf.</b> A guest drifts into a host and the two patterns knit together.</span></li>
+                    <li><i style="background:#141413"></i><span><b>Fusion is engulf.</b> The two meet at their centre of mass (mass is leaves): the lighter one, host or guest, travels most of the way, and the patterns knit together.</span></li>
                     <li><i style="background:#141413"></i><span><b>Pinching off is unwrap or bud.</b> A lobe separates and keeps growing on its own.</span></li>
                 </ul>
             </div>
@@ -517,7 +517,7 @@
     function addKid(o, id, wx, wy, rot, ph, kind, top0) {
         const l = toLocal(o, wx, wy), d = Math.hypot(l.x, l.y) * UNIT;
         o.kids.push({ id, x: l.x, y: l.y, rot, ph, top: top0, a: 1, si: null,
-            tw: { fx: l.x, fy: l.y, t0: millis(), kind, top0, bend: random([-1, 1]) * random(0.15, 0.35),
+            tw: { fx: l.x, fy: l.y, wx: wx, wy: wy, t0: millis(), kind, top0, bend: random([-1, 1]) * random(0.15, 0.35),
                   dur: (650 + Math.min(1100, d * 1.6)) / Math.sqrt(Math.max(1, params.speed)), lw: { x: wx, y: wy } } });
     }
 
@@ -546,9 +546,13 @@
             if (!sl) continue;
             if (k.tw) {
                 const tw = k.tw, raw = Math.min(1, (now - tw.t0) / tw.dur), t = ease(raw);
-                const mx = (tw.fx + sl.x) / 2 - (sl.y - tw.fy) * tw.bend, my = (tw.fy + sl.y) / 2 + (sl.x - tw.fx) * tw.bend;
-                k.x = (1 - t) ** 2 * tw.fx + 2 * (1 - t) * t * mx + t * t * sl.x;
-                k.y = (1 - t) ** 2 * tw.fy + 2 * (1 - t) * t * my + t * t * sl.y;
+                // the path is drawn in world space, from where the child was to its slot's
+                // current place, so a host moving onto a heavy guest leaves the guest still
+                const to = toWorld(o, sl.x, sl.y);
+                const mx = (tw.wx + to.x) / 2 - (to.y - tw.wy) * tw.bend, my = (tw.wy + to.y) / 2 + (to.x - tw.wx) * tw.bend;
+                const l = toLocal(o, (1 - t) ** 2 * tw.wx + 2 * (1 - t) * t * mx + t * t * to.x,
+                                     (1 - t) ** 2 * tw.wy + 2 * (1 - t) * t * my + t * t * to.y);
+                k.x = l.x; k.y = l.y;
                 k.top = tw.top0 * (1 - t) + (tw.kind === 'transport' ? 0.55 * Math.sin(Math.PI * t) : 0);
                 const w = toWorld(o, k.x, k.y), col = COL[tw.kind];
                 brush(tw.lw.x, tw.lw.y, w.x, w.y, col, (0.7 + 0.9 * Math.sqrt(layout(k.id).R)) * (0.2 + Math.sin(Math.PI * raw) ** 0.7), 200);
@@ -712,6 +716,15 @@
         }
     }
 
+    // Two bodies become one at their centre of mass (mass = leaves), so whichever is
+    // host, the heavier barely moves and the lighter travels most of the way.
+    function mergeAt(o, mo, p, mp) {
+        const f = mp / (mo + mp);
+        if (params.spatial) { o.sx += (p.sx - o.sx) * f; o.sy += (p.sy - o.sy) * f; clampB(o); }
+        else o.goto = { x: o.x + (p.x - o.x) * f, y: o.y + (p.y - o.y) * f };
+        o.ease = 0.04;
+    }
+
     function fire(c, groups) {
         if (c.type === 'in' && params.spatial) {
             const o = newObj(pickOne(food), 0, 0);
@@ -740,7 +753,10 @@
             const mv = isBud ? pickW(u.B, u.Bs) : pickW(u.U, u.Us);
             const rest = S.remove(c.a, mv.c);
             const released = isBud ? S.intern(new Map([[mv.c, 1]])) : mv.c;
-            const kw = removeKid(o, mv.c, null, null);        // the outermost copy leaves
+            // spatial: the split axis comes from the simulation, and the copy facing it leaves
+            const g = params.spatial ? rng() * TAU : 0;
+            const kw = params.spatial ? removeKid(o, mv.c, o.x + Math.cos(g) * 1e4, o.y + Math.sin(g) * 1e4)
+                                      : removeKid(o, mv.c, null, null);        // the outermost copy leaves
             o.sim = rest; o.view = rest; retarget(o);
             let ang = Math.atan2(kw.w.y - o.y, kw.w.x - o.x);
             if (Math.hypot(kw.w.x - o.x, kw.w.y - o.y) < 2) ang = random(TAU);
@@ -754,9 +770,15 @@
                 n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9, kw.rot);
                 n.ph = kw.ph; n.top = 0;
             }
-            if (params.spatial) {   // released touching the remainder, at a random angle
-                const g = rng() * TAU, d = bodyR(rest) + bodyR(released);
-                n.sx = o.sx + d * Math.cos(g); n.sy = o.sy + d * Math.sin(g); clampB(n);
+            // centre of mass kept (mass = leaves): the pieces push apart, the lighter one further
+            const mp = S.L[rest], mq = S.L[released];
+            if (params.spatial) {
+                const d = bodyR(rest) + bodyR(released), ux = Math.cos(g), uy = Math.sin(g), ax = o.sx, ay = o.sy;
+                o.sx = ax - ux * d * mq / (mp + mq); o.sy = ay - uy * d * mq / (mp + mq);
+                n.sx = ax + ux * d * mp / (mp + mq); n.sy = ay + uy * d * mp / (mp + mq);
+                clampB(o); clampB(n);
+            } else {
+                o.vx -= Math.cos(ang) * 0.9 * mq / mp; o.vy -= Math.sin(ang) * 0.9 * mq / mp;
             }
             const col = isBud ? COL.bud : COL.unwrap;
             n.parent = o.uid; n.trail = 1; n.tcol = col;
@@ -780,6 +802,7 @@
             const newSrc = S.remove(mv.src, mv.c), newDst = S.add(mv.dst, mv.c);
             const kw = removeKid(src, mv.c, dst.x, dst.y);     // the copy facing the partner leaves
             if (newSrc === EMPTY) {                             // emptied membrane dissolves
+                mergeAt(dst, S.L[mv.dst], src, S.L[mv.src]);
                 objs.splice(objs.indexOf(src), 1);
                 ghosts.push({ o: src, t0: millis(), dissolve: true });
             } else {
@@ -793,10 +816,17 @@
         } else {
             const mv = pickW(pm.E, pm.Es);
             const host = oa.sim === mv.host ? oa : ob, guest = host === oa ? ob : oa;
+            mergeAt(host, S.L[mv.host], guest, S.L[mv.guest]);
             host.sim = S.add(mv.host, mv.guest); host.view = host.sim;
             objs.splice(objs.indexOf(guest), 1);
             addKid(host, guest.view, guest.x, guest.y, guest.rot, guest.ph, 'engulf', guest.top);
             retarget(host);
+            if (S.L[mv.guest] > S.L[mv.host]) {   // turn the host so the heavy guest's slot faces where it already is
+                const k = host.kids[host.kids.length - 1], sl = layout(host.view).ch[k.si];
+                const c = params.spatial ? { x: toPx(host.sx), y: toPx(host.sy) } : host.goto;
+                if (sl && Math.hypot(sl.x, sl.y) > 1e-6)
+                    host.rotT = Math.atan2(guest.y - c.y, guest.x - c.x) - Math.atan2(sl.y, sl.x);
+            }
             reach(host, Math.atan2(guest.y - host.y, guest.x - host.x), 0.32);
         }
     }
@@ -1071,10 +1101,20 @@
     // spatial: the drawing follows the simulation's bodies, eased so Brownian steps read as drift
     function follow() {
         for (const o of objs) {
-            o.x += (toPx(o.sx) - o.x) * 0.12; o.y += (toPx(o.sy) - o.y) * 0.12;
+            const e = o.ease || 0.12;
+            o.x += (toPx(o.sx) - o.x) * e; o.y += (toPx(o.sy) - o.y) * e;
+            if (o.ease) o.ease = o.ease < 0.12 ? o.ease * 1.03 : 0;
+            turn(o);
             o.rot += o.spin * 0.5;
             animate(o);
         }
+    }
+
+    function turn(o) {
+        if (o.rotT === undefined) return;
+        const d = Math.atan2(Math.sin(o.rotT - o.rot), Math.cos(o.rotT - o.rot));
+        o.rot += d * 0.1;
+        if (Math.abs(d) < 1e-3) o.rotT = undefined;
     }
 
     function physics() {
@@ -1116,6 +1156,11 @@
         for (const o of objs) {
             o.vx *= 0.9; o.vy *= 0.9;
             o.x += o.vx; o.y += o.vy;
+            if (o.goto) {      // gliding to a merger's centre of mass
+                o.x += (o.goto.x - o.x) * 0.05; o.y += (o.goto.y - o.y) * 0.05;
+                if (Math.hypot(o.goto.x - o.x, o.goto.y - o.y) < 1) o.goto = null;
+            }
+            turn(o);
             o.rot += o.spin * 0.5;
             animate(o);
         }

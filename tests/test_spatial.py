@@ -66,23 +66,41 @@ def test_seed_reproducible_and_chunking_invariant():
     assert sig(a) != sig(c)
 
 
-def test_engulf_keeps_host_in_place():
+def test_merger_lands_at_centre_of_mass():
+    """A small host engulfing a big guest moves most of the way: mass is leaves."""
     s = Store()
-    x = s.intern({EMPTY: 1, s.chain(1): 1})
-    y = s.intern({s.chain(1): 1, s.chain(2): 1})
-    w = SpatialWorld(s, [Engulf(k=1.0, require_adjacent=True)], Params(), Counter({x: 1, y: 1}),
-                     SpaceParams(diffusion=0.0, box=20.0), seed=1)
-    rx, ry = w.radius(x), w.radius(y)
+    small = s.intern({EMPTY: 1, s.chain(1): 1})                            # 2 leaves
+    big = s.intern({s.chain(1): 3, s.chain(2): 2, EMPTY: 1})               # 6 leaves
+    w = SpatialWorld(s, [Engulf(k=1.0, require_adjacent=True)], Params(), Counter({small: 1, big: 1}),
+                     SpaceParams(diffusion=0.0, box=40.0), seed=1)
+    rs, rb = w.radius(small), w.radius(big)
     for b in w.bodies:                        # touching, mid-box
-        b.x, b.y = (10.0, 10.0) if b.shape == x else (10.0 + rx + ry, 10.0)
-    pos = {b.shape: (b.x, b.y) for b in w.bodies}
+        b.x, b.y = (15.0, 20.0) if b.shape == small else (15.0 + rs + rb, 20.0)
     w.run(50)
-    e = next(e for e in w.log if e.kind == "engulf")
-    (prod,) = e.firing.produced
-    host = next(sh for sh in (x, y) if all(s.children(prod)[c] >= m for c, m in s.children(sh).items()))
+    assert any(e.kind == "engulf" for e in w.log)
     (body,) = w.bodies
-    assert body.shape == prod
-    assert (body.x, body.y) == pytest.approx(pos[host])
+    ms, mb = s.leaves(small), s.leaves(big)
+    assert body.x == pytest.approx((ms * 15.0 + mb * (15.0 + rs + rb)) / (ms + mb))
+    assert body.y == pytest.approx(20.0)
+    assert body.x - 15.0 > 15.0 + rs + rb - body.x        # the light one travelled further
+
+
+def test_split_keeps_centre_of_mass():
+    s = Store()
+    x = s.intern({EMPTY: 1, s.chain(1): 2})                               # 5 leaves
+    w = SpatialWorld(s, [Bud(wrap=False)], Params(), Counter({x: 1}),
+                     SpaceParams(diffusion=0.0, box=40.0, reach=-1.0), seed=3)
+    (b,) = w.bodies
+    b.x, b.y = 20.0, 20.0
+    w.run(w.sp.dt * 0.5)                      # stop before any motion step
+    while len(w.bodies) == 1:
+        w.run(w.t + w.sp.dt)
+    m = [s.leaves(b.shape) for b in w.bodies]
+    cx = sum(mi * b.x for mi, b in zip(m, w.bodies)) / sum(m)
+    cy = sum(mi * b.y for mi, b in zip(m, w.bodies)) / sum(m)
+    assert (cx, cy) == pytest.approx((20.0, 20.0))
+    p, q = w.bodies
+    assert w.gap(p, q) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_flow_box():
