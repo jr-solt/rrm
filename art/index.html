@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detailed Balance</title>
+    <meta name="claude:search" content="A live generative-art view of a stochastic rewrite system on nested multisets: boxes inside boxes drift in a round dish while four reversible moves (transport, budding, unwrap, engulf) shuffle them, each move leaving a glowing ink-wash trail on a night-blue ground. Sliders change the engulf rate, food inflow and dilution to move the dish between condensed, fluid and evaporated phases. Resembles a petri dish or particle simulation drawn as nested circles.">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Lora:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --anthropic-dark: #141413;
+            --anthropic-light: #faf9f5;
+            --anthropic-mid-gray: #b0aea5;
+            --anthropic-light-gray: #e8e6dc;
+            --anthropic-orange: #d97757;
+            --anthropic-blue: #6a9bcc;
+            --anthropic-green: #788c5d;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, var(--anthropic-light) 0%, #f5f3ee 100%);
+            min-height: 100vh;
+            color: var(--anthropic-dark);
+        }
+        .container { display: flex; min-height: 100vh; padding: 20px; gap: 20px; }
+        .sidebar {
+            width: 320px; flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 24px; border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(20, 20, 19, 0.1);
+            overflow-y: auto; overflow-x: hidden;
+        }
+        .sidebar h1 { font-family: 'Lora', serif; font-size: 24px; font-weight: 500; margin-bottom: 8px; }
+        .sidebar .subtitle { color: #6f6d66; font-size: 14px; margin-bottom: 28px; line-height: 1.5; }
+        .control-section { margin-bottom: 30px; }
+        .control-section h3 {
+            font-size: 16px; font-weight: 600; margin-bottom: 16px;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .control-section h3::before { content: '•'; color: var(--anthropic-orange); font-weight: bold; }
+        .seed-input {
+            width: 100%; background: var(--anthropic-light); padding: 12px; border-radius: 8px;
+            font-family: 'Courier New', monospace; font-size: 16px; margin-bottom: 12px;
+            border: 1px solid var(--anthropic-light-gray); text-align: center;
+        }
+        .seed-input:focus { outline: none; border-color: var(--anthropic-orange); box-shadow: 0 0 0 2px rgba(217,119,87,0.1); background: white; }
+        .seed-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+        .control-group { margin-bottom: 18px; }
+        .control-group label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+        .hint { font-size: 13px; color: #8a877e; margin-top: 4px; line-height: 1.4; }
+        .slider-container { display: flex; align-items: center; gap: 12px; }
+        .slider-container input[type="range"] {
+            flex: 1; height: 4px; background: var(--anthropic-light-gray); border-radius: 2px;
+            outline: none; -webkit-appearance: none;
+        }
+        .slider-container input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 16px; height: 16px; background: var(--anthropic-orange);
+            border-radius: 50%; cursor: pointer; transition: all 0.2s ease;
+        }
+        .slider-container input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.1); background: #c86641; }
+        .slider-container input[type="range"]::-moz-range-thumb {
+            width: 16px; height: 16px; background: var(--anthropic-orange); border-radius: 50%; border: none; cursor: pointer;
+        }
+        .slider-container input[type="range"]:focus-visible { box-shadow: 0 0 0 3px rgba(217,119,87,0.35); }
+        .value-display { font-family: 'Courier New', monospace; font-size: 13px; color: #8a877e; min-width: 52px; text-align: right; }
+        select {
+            width: 100%; font: 15px 'Poppins', sans-serif; padding: 9px 10px; border-radius: 8px;
+            border: 1px solid var(--anthropic-light-gray); background: var(--anthropic-light); color: var(--anthropic-dark);
+        }
+        .button {
+            background: var(--anthropic-orange); color: white; border: none; padding: 10px 14px;
+            border-radius: 6px; font: 500 14px 'Poppins', sans-serif; cursor: pointer;
+            transition: all 0.2s ease; width: 100%; min-height: 40px;
+        }
+        .button:hover { background: #c86641; transform: translateY(-1px); }
+        .button:active { transform: translateY(0); }
+        .button:focus-visible { outline: 2px solid var(--anthropic-dark); outline-offset: 2px; }
+        .button.secondary { background: var(--anthropic-blue); }
+        .button.secondary:hover { background: #5a8bb8; }
+        .button.tertiary { background: var(--anthropic-green); }
+        .button.tertiary:hover { background: #6b7b52; }
+        .button.ghost { background: var(--anthropic-light); color: var(--anthropic-dark); border: 1px solid var(--anthropic-light-gray); }
+        .button.ghost:hover { background: var(--anthropic-light-gray); }
+        .button-row { display: flex; gap: 8px; }
+        .button-row .button { flex: 1; }
+        .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .legend { list-style: none; font-size: 13px; line-height: 1.45; color: #4a4843; }
+        .legend li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; margin-bottom: 9px; }
+        .legend i { width: 14px; height: 4px; box-shadow: 0 0 0 1px rgba(20,20,19,0.15); border-radius: 2px; margin-top: 9px; }
+        .legend b { font-weight: 600; color: var(--anthropic-dark); }
+        .legend code { font-family: 'Courier New', monospace; font-size: 12px; }
+        .canvas-area { flex: 1; display: flex; align-items: flex-start; justify-content: center; min-width: 0; }
+        #canvas-container {
+            width: 100%; max-width: min(1000px, calc(100vh - 40px)); border-radius: 12px; overflow: hidden;
+            position: sticky; top: 20px;
+            box-shadow: 0 20px 40px rgba(20, 20, 19, 0.25); background: #070a14;
+        }
+        #canvas-container canvas { display: block; width: 100% !important; height: auto !important; }
+        .loading { display: flex; align-items: center; justify-content: center; font-size: 18px; color: #8f9bbd; aspect-ratio: 1; }
+        @media (max-width: 860px) {
+            .container { flex-direction: column-reverse; padding: 12px; }
+            .sidebar { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h1>Detailed Balance</h1>
+            <div class="subtitle">The RRM Stage 1 dish, running live. Boxes of boxes drift and react under four moves, each the undo of another. Every firing leaves an ink stroke, so the weave is the history. <a href="https://claude.ai/artifact/KgCgfy9sB2PBoNGCEpT6gz" style="color:#c86641">See the reaction-diffusion view</a>.</div>
+
+            <div class="control-section">
+                <h3>Seed</h3>
+                <input type="number" id="seed-input" class="seed-input" value="7" onchange="updateSeed()" aria-label="Seed">
+                <div class="seed-controls">
+                    <button class="button secondary" onclick="previousSeed()">← Prev</button>
+                    <button class="button secondary" onclick="nextSeed()">Next →</button>
+                </div>
+                <button class="button tertiary" onclick="randomSeedAndUpdate()">↻ Random</button>
+            </div>
+
+            <div class="control-section">
+                <h3>Phases</h3>
+                <div class="preset-grid">
+                    <button class="button ghost" onclick="preset('local')">Local, k 0.1</button>
+                    <button class="button ghost" onclick="preset('condensed')">Condensed</button>
+                    <button class="button ghost" onclick="preset('fluid')">Fluid (free)</button>
+                    <button class="button ghost" onclick="preset('evaporated')">Evaporated (free)</button>
+                    <button class="button ghost" style="grid-column: 1 / -1" onclick="preset('flow')">Flow reactor: food 20, dilution 0.5</button>
+                </div>
+                <div class="hint" style="margin-top:10px">The local set never evaporates: unwrap needs adjacency, so no bare leaf is ever freed. Free transport reaches all three phases.</div>
+            </div>
+
+            <div class="control-section">
+                <h3>Parameters</h3>
+                <div class="control-group">
+                    <label for="kernelSet">Kernel set</label>
+                    <select id="kernelSet" onchange="updateParam('kernelSet', this.value)">
+                        <option value="local">Local: adjacency kept both sides</option>
+                        <option value="free">Free: transport ignores adjacency</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label for="engulfLog">Engulf k</label>
+                    <div class="slider-container">
+                        <input type="range" id="engulfLog" min="-1.7" max="0" step="0.01" value="-1" oninput="updateParam('engulfLog', this.value)">
+                        <span class="value-display" id="engulfLog-value">0.10</span>
+                    </div>
+                    <div class="hint">Acts like an inverse volume. High condenses into giants, low evaporates into bare leaves.</div>
+                </div>
+                <div class="control-group">
+                    <label for="inflow">Food inflow</label>
+                    <div class="slider-container">
+                        <input type="range" id="inflow" min="0" max="30" step="1" value="0" oninput="updateParam('inflow', this.value)">
+                        <span class="value-display" id="inflow-value">0</span>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label for="outflow">Dilution</label>
+                    <div class="slider-container">
+                        <input type="range" id="outflow" min="0" max="1" step="0.05" value="0" oninput="updateParam('outflow', this.value)">
+                        <span class="value-display" id="outflow-value">0</span>
+                    </div>
+                    <div class="hint">Both at 0: closed compartment, leaves conserved exactly.</div>
+                </div>
+                <div class="control-group">
+                    <label for="speed">Sim time per second</label>
+                    <div class="slider-container">
+                        <input type="range" id="speed" min="0.1" max="6" step="0.1" value="1" oninput="updateParam('speed', this.value)">
+                        <span class="value-display" id="speed-value">1.0</span>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label for="memory">Ink memory</label>
+                    <div class="slider-container">
+                        <input type="range" id="memory" min="0" max="1" step="0.05" value="0.7" oninput="updateParam('memory', this.value)">
+                        <span class="value-display" id="memory-value">0.70</span>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label for="threads">Adjacency threads</label>
+                    <div class="slider-container">
+                        <input type="range" id="threads" min="0" max="1" step="0.05" value="0.35" oninput="updateParam('threads', this.value)">
+                        <span class="value-display" id="threads-value">0.35</span>
+                    </div>
+                    <div class="hint">Hairlines join objects that share a child shape: the pairs the local set may react.</div>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Reading it</h3>
+                <ul class="legend">
+                    <li><i style="background:#60c8ff"></i><span><b>Transport</b> moves a child to an adjacent box. <code>A+{c}, b → A, b+{c}</code></span></li>
+                    <li><i style="background:#ff8a65"></i><span><b>Bud</b> sheds a duplicate child in a new membrane. <code>A+{c} → A, {c}</code></span></li>
+                    <li><i style="background:#96e678"></i><span><b>Unwrap</b> lets a child out bare. <code>A+{c} → A, c</code></span></li>
+                    <li><i style="background:#be8cff"></i><span><b>Engulf</b> swallows a sibling, undoing unwrap. <code>a, b → a+{b}</code></span></li>
+                    <li><i style="background:#c8d2e6"></i><span><b>Food</b> drips in at the rim; dilution fades objects out.</span></li>
+                </ul>
+                <div class="hint">Membrane hue climbs with nesting height, aqua through violet to gold; membranes wobble and reach toward a partner as a move fires. Colour never comes from identity: IDs are bookkeeping, not physics.</div>
+            </div>
+
+            <div class="control-section">
+                <h3>Actions</h3>
+                <div class="button-row">
+                    <button class="button" onclick="initializeSystem()">Regenerate</button>
+                    <button class="button" id="pause-btn" onclick="togglePause()">Pause</button>
+                </div>
+                <div class="button-row" style="margin-top:8px">
+                    <button class="button ghost" onclick="resetParameters()">Reset</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="canvas-area">
+            <div id="canvas-container">
+                <div class="loading">Filling the dish…</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // ═══════════════════════════════════════════════════════════════════════
+    // PARAMETERS
+    // ═══════════════════════════════════════════════════════════════════════
+    let params = {
+        seed: 7,
+        kernelSet: 'local',
+        engulfLog: -1,      // engulf k = 10^engulfLog
+        inflow: 0,
+        outflow: 0,
+        speed: 1,
+        memory: 0.7,
+        threads: 0.35
+    };
+    const defaultParams = { ...params };
+    const engulfK = () => Math.pow(10, params.engulfLog);
+
+    const W = 1200, CX = 600, CY = 600, DISH = 520;
+    let UNIT = 9;                    // px per leaf radius; eases so matter fills the dish
+    const PAD = 0.42;                // membrane padding per level, in leaf radii
+    const COL = {
+        transport: [96, 200, 255], bud: [255, 138, 101], unwrap: [150, 230, 120],
+        engulf: [190, 140, 255], inflow: [200, 210, 230], outflow: [200, 210, 230]
+    };
+    const INK = [226, 232, 248], NIGHT = [7, 10, 20];
+    // membrane hue by nesting height: aqua → blue → violet → rose → amber → gold
+    const GLOW = [[120, 232, 220], [110, 170, 255], [170, 140, 255], [235, 125, 215], [255, 170, 120], [255, 222, 150]];
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // SEEDED RNG for the simulation (independent of p5's, so visuals can't perturb history)
+    // ═══════════════════════════════════════════════════════════════════════
+    function mulberry32(a) {
+        return function () {
+            a |= 0; a = (a + 0x6D2B79F5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    let rng = mulberry32(1);
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // STORE: hash-consed DAG of multisets. ID 0 is the empty multiset (a leaf).
+    // ═══════════════════════════════════════════════════════════════════════
+    const EMPTY = 0;
+    class Store {
+        constructor() {
+            this.kids = [[]];          // id -> [[child, mult], ...] in storage order
+            this.index = new Map([['', 0]]);
+            this.L = [1]; this.H = [0]; this.Wd = [0]; this.lay = [null];
+        }
+        intern(m) {                    // m: Map child -> mult
+            const e = [...m.entries()].filter(([, k]) => k > 0).sort((a, b) => a[0] - b[0]);
+            const key = e.map(([c, k]) => c + '^' + k).join(',');
+            let id = this.index.get(key);
+            if (id !== undefined) return id;
+            id = this.kids.length;
+            this.kids.push(e); this.index.set(key, id);
+            let L = 0, H = 0, w = 0;
+            for (const [c, k] of e) { L += k * this.L[c]; H = Math.max(H, this.H[c] + 1); w += k; }
+            this.L.push(L); this.H.push(H); this.Wd.push(w); this.lay.push(null);
+            return id;
+        }
+        children(id) { return new Map(this.kids[id]); }
+        add(id, c) { const m = this.children(id); m.set(c, (m.get(c) || 0) + 1); return this.intern(m); }
+        remove(id, c) { const m = this.children(id); m.set(c, m.get(c) - 1); return this.intern(m); }
+        chain(d) { let i = EMPTY; for (let k = 0; k < d; k++) i = this.intern(new Map([[i, 1]])); return i; }
+    }
+    const shares = (x, y) => { for (const c of x.keys()) if (y.has(c)) return true; return false; };
+    let S;
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // KERNELS: rates per unit k, enumerated as concrete moves, cached per shape pair.
+    // Local set = Transport(two_sided) + Bud(adj) + Unwrap(adj) + Engulf(adj); free set drops adjacency.
+    // ═══════════════════════════════════════════════════════════════════════
+    let pairCache = new Map(), unaryCache = new Map(), adjCache = new Map();
+
+    function adjacent(a, b) {
+        const key = a < b ? a + ',' + b : b + ',' + a;
+        let v = adjCache.get(key);
+        if (v === undefined) { v = shares(S.children(a), S.children(b)); adjCache.set(key, v); }
+        return v;
+    }
+
+    function pairMoves(a, b) {
+        const key = a < b ? a + ',' + b : b + ',' + a;
+        let v = pairCache.get(key);
+        if (v) return v;
+        const local = params.kernelSet === 'local';
+        const ca = S.children(a), cb = S.children(b);
+        const T = [], E = [];
+        // transport: both non-empty; local needs adjacency before and (if source survives) after
+        if (a !== EMPTY && b !== EMPTY && (!local || shares(ca, cb))) {
+            for (const [src, dst, cs, cd] of [[a, b, ca, cb], [b, a, cb, ca]]) {
+                const w = S.Wd[src];
+                for (const [c, m] of cs) {
+                    if (local) {
+                        const sa = new Map(cs); sa.set(c, m - 1); if (m - 1 === 0) sa.delete(c);
+                        const da = new Map(cd); da.set(c, (da.get(c) || 0) + 1);
+                        if (sa.size > 0 && !shares(sa, da)) continue;
+                    }
+                    T.push({ src, dst, c, w: m / (2 * w) });
+                }
+            }
+        }
+        // engulf: host non-empty; each allowed (host, guest) direction has rate k/2
+        if (!(a === EMPTY && b === EMPTY) && (!local || shares(ca, cb))) {
+            if (a !== EMPTY) E.push({ host: a, guest: b, w: 0.5 });
+            if (b !== EMPTY) E.push({ host: b, guest: a, w: 0.5 });
+        }
+        v = { T, E, Ts: T.reduce((s, x) => s + x.w, 0), Es: E.reduce((s, x) => s + x.w, 0) };
+        pairCache.set(key, v);
+        return v;
+    }
+
+    function unaryMoves(a) {
+        let v = unaryCache.get(a);
+        if (v) return v;
+        const local = params.kernelSet === 'local';
+        const B = [], U = [];
+        const w = S.Wd[a];
+        if (w >= 2) {
+            const ch = S.children(a);
+            for (const [c, m] of ch) {
+                if (!local || m >= 2) B.push({ c, w: m / w });
+                if (local) {
+                    const rest = new Map(ch); rest.set(c, m - 1); if (m - 1 === 0) rest.delete(c);
+                    if (!shares(rest, S.children(c))) continue;
+                }
+                U.push({ c, w: m / w });
+            }
+        }
+        v = { B, U, Bs: B.reduce((s, x) => s + x.w, 0), Us: U.reduce((s, x) => s + x.w, 0) };
+        unaryCache.set(a, v);
+        return v;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // LAYOUT: recursive circle packing per shape (cached; same shape, same drawing)
+    // ═══════════════════════════════════════════════════════════════════════
+    function layout(id) {
+        if (S.lay[id]) return S.lay[id];
+        if (id === EMPTY) return (S.lay[id] = { R: 1, ch: [] });
+        const items = [];
+        for (const [c, m] of S.kids[id]) for (let k = 0; k < m; k++) items.push({ id: c, r: layout(c).R });
+        items.sort((p, q) => q.r - p.r || S.H[q.id] - S.H[p.id] || S.L[q.id] - S.L[p.id]);
+        const placed = [];
+        const gap = 0.12;
+        const fits = (x, y, r) => placed.every(p => Math.hypot(p.x - x, p.y - y) >= p.r + r + gap - 1e-6);
+        for (const it of items) {
+            if (placed.length === 0) { placed.push({ ...it, x: 0, y: 0 }); continue; }
+            if (placed.length === 1) {
+                const p = placed[0], d = p.r + it.r + gap, ang = 0.6;
+                placed.push({ ...it, x: p.x + d * Math.cos(ang), y: p.y + d * Math.sin(ang) }); continue;
+            }
+            let cx = 0, cy = 0;
+            for (const p of placed) { cx += p.x; cy += p.y; }
+            cx /= placed.length; cy /= placed.length;
+            let best = null, bd = Infinity;
+            for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+                const A = placed[i], B = placed[j];
+                const ra = A.r + it.r + gap, rb = B.r + it.r + gap;
+                const dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
+                if (d > ra + rb || d < Math.abs(ra - rb) || d === 0) continue;
+                const a = (ra * ra - rb * rb + d * d) / (2 * d), h = Math.sqrt(Math.max(0, ra * ra - a * a));
+                const mx = A.x + a * dx / d, my = A.y + a * dy / d;
+                for (const s of [1, -1]) {
+                    const x = mx + s * h * dy / d, y = my - s * h * dx / d;
+                    const dd = Math.hypot(x - cx, y - cy);
+                    if (dd < bd && fits(x, y, it.r)) { bd = dd; best = { x, y }; }
+                }
+            }
+            if (!best) {           // fallback: walk outward along a spiral
+                for (let t = 0; !best; t += 0.25) {
+                    const x = cx + t * Math.cos(t * 2.4), y = cy + t * Math.sin(t * 2.4);
+                    if (fits(x, y, it.r)) best = { x, y };
+                }
+            }
+            placed.push({ ...it, ...best });
+        }
+        // enclosing circle: Badoiu-Clarkson, step toward the farthest boundary point
+        let ex = 0, ey = 0;
+        for (const p of placed) { ex += p.x; ey += p.y; }
+        ex /= placed.length; ey /= placed.length;
+        for (let k = 1; k <= 80; k++) {
+            let fx = 0, fy = 0, fd = -1;
+            for (const p of placed) {
+                const dx = p.x - ex, dy = p.y - ey, dl = Math.hypot(dx, dy) || 1e-9;
+                const d = dl + p.r;
+                if (d > fd) { fd = d; fx = p.x + dx / dl * p.r; fy = p.y + dy / dl * p.r; }
+            }
+            ex += (fx - ex) / (k + 1); ey += (fy - ey) / (k + 1);
+        }
+        let R = 0;
+        for (const p of placed) R = Math.max(R, Math.hypot(p.x - ex, p.y - ey) + p.r);
+        const ch = placed.map(p => ({ id: p.id, x: p.x - ex, y: p.y - ey }));
+        return (S.lay[id] = { R: R + PAD, ch });
+    }
+
+    function heightColor(h) {
+        const t = Math.min(GLOW.length - 1, (h - 1) * 0.55), i = Math.floor(t), f = t - i;
+        const a = GLOW[i], b = GLOW[Math.min(i + 1, GLOW.length - 1)];
+        return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)];
+    }
+
+    // A living membrane: noise-wobbled outline that breathes, plus a bulge toward a partner
+    function blob(x, y, r, ph, amp, live) {
+        if (r < 7 && !live) { circle(x, y, 2 * r); return; }
+        const n = Math.min(80, Math.max(18, Math.round(r * 0.75)));
+        const t = millis() * 0.00035;
+        const breath = 1 + 0.02 * Math.sin(t * 5 + ph * 3);
+        const b = live ? live.b : 0, ba = live ? live.ang : 0;
+        beginShape();
+        for (let i = 0; i < n; i++) {
+            const th = i / n * TAU, cx = Math.cos(th), sy = Math.sin(th);
+            let k = breath + amp * (noise(ph + cx * 0.8 + 5, ph + sy * 0.8 + 5, t) - 0.5) * 2;
+            if (b) { const c = Math.cos(th - ba); if (c > 0) k += b * c ** 6; }
+            vertex(x + cx * r * k, y + sy * r * k);
+        }
+        endShape(CLOSE);
+    }
+
+    function drawShape(id, x, y, s, rot, alpha, top, live, ph) {
+        if (id === EMPTY) { drawLeaf(x, y, s, alpha, top); return; }
+        const L = layout(id);
+        drawMembrane(x, y, L.R * s, s, heightColor(S.H[id]), alpha, top, live, ph);
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        L.ch.forEach((c, i) => {
+            const px = x + (c.x * cr - c.y * sr) * s, py = y + (c.x * sr + c.y * cr) * s;
+            drawShape(c.id, px, py, s, rot * 0.6 + 0.4, alpha, 0, null, ph + i * 1.618 + 3.1);
+        });
+    }
+
+    function drawLeaf(x, y, s, alpha, top) {
+        noStroke();
+        if (top > 0.02) { fill(190, 220, 255, 30 * alpha * top); circle(x, y, 3.6 * s); }
+        fill(lerp(225, 238, top), lerp(240, 246, top), 255, lerp(190, 235, top) * alpha);
+        circle(x, y, lerp(0.8, 1.1, top) * s);
+    }
+
+    function drawMembrane(x, y, r, s, col, alpha, top, live, ph) {
+        fill(col[0], col[1], col[2], lerp(15, 20, top) * alpha);
+        stroke(col[0], col[1], col[2], lerp(115, 215, top) * alpha);
+        strokeWeight(lerp(Math.max(0.6, 0.12 * s), Math.max(1.2, 0.2 * s), top));
+        const amp = lerp(0.06, 0.09, top);
+        blob(x, y, r, ph, amp, live);
+        if (top > 0.02) {     // halo: wide faint strokes of the same outline, added light
+            noFill();
+            for (const [wgt, al] of [[9, 14], [4.5, 30]]) {
+                stroke(col[0], col[1], col[2], al * alpha * top); strokeWeight(wgt);
+                blob(x, y, r, ph, amp, live);
+            }
+        }
+    }
+
+    // Ink-wash brush: a soft bleed, a core stroke and two bristle hairlines
+    function brush(x0, y0, x1, y1, col, w, a) {
+        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+        if (len < 0.3) return;
+        const nx = -dy / len, ny = dx / len;
+        traceG.stroke(col[0], col[1], col[2], a * 0.09); traceG.strokeWeight(w * 3.6); traceG.line(x0, y0, x1, y1);
+        traceG.stroke(col[0], col[1], col[2], a * 0.5); traceG.strokeWeight(w); traceG.line(x0, y0, x1, y1);
+        const j = noise(x0 * 0.02, y0 * 0.02) * 0.9 + 0.6;
+        traceG.stroke(col[0], col[1], col[2], a * 0.32); traceG.strokeWeight(Math.max(0.5, w * 0.26));
+        for (const k of [-1, 1]) { const o = k * w * j; traceG.line(x0 + nx * o, y0 + ny * o, x1 + nx * o, y1 + ny * o); }
+    }
+
+    function reach(o, ang, amt) { o.reach = { ang, amt, t0: millis() }; }
+    function liveOf(o) {
+        if (!o.reach) return null;
+        const e = (millis() - o.reach.t0) / 750;
+        if (e >= 1) { o.reach = null; return null; }
+        const prof = e < 0.2 ? Math.sin(e / 0.2 * HALF_PI) : (1 - (e - 0.2) / 0.8) ** 2;
+        return { b: o.reach.amt * prof, ang: o.reach.ang };
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // WORLD: one compartment of individual objects, Gillespie timing
+    // ═══════════════════════════════════════════════════════════════════════
+    let bgG, objs, ghosts, traceG, food, simT, paused, halted, eventTimes, history, nextSample, uidN;
+
+    // Each free object owns its contents as animated kids in its local frame, so a child
+    // is handed from membrane to membrane and contents re-pack smoothly: nothing pops.
+    function kidsFor(id, rot) {
+        return layout(id).ch.map((c, i) => ({ id: c.id, x: c.x, y: c.y, rot: rot * 0.6 + 0.4, ph: random(1000), top: 0, a: 1, si: i, tw: null }));
+    }
+    function newObj(id, x, y, vx = 0, vy = 0, rot = random(TAU)) {
+        return { uid: uidN++, sim: id, view: id, x, y, vx, vy, rot, spin: random(-0.003, 0.003),
+                 born: millis(), ph: random(1000), reach: null, flash: 0, fcol: null, trail: 0, tcol: null,
+                 px: x, py: y, fade: 1, top: 1, memA: 1, visR: layout(id).R,
+                 col: id === EMPTY ? [200, 220, 255] : heightColor(S.H[id]), kids: kidsFor(id, rot), parent: -1 };
+    }
+    const radiusOf = o => o.visR * UNIT;
+
+    function toLocal(o, wx, wy) {
+        const dx = (wx - o.x) / UNIT, dy = (wy - o.y) / UNIT, c = Math.cos(o.rot), s = Math.sin(o.rot);
+        return { x: dx * c + dy * s, y: -dx * s + dy * c };
+    }
+    function toWorld(o, lx, ly) {
+        const c = Math.cos(o.rot), s = Math.sin(o.rot);
+        return { x: o.x + (lx * c - ly * s) * UNIT, y: o.y + (lx * s + ly * c) * UNIT };
+    }
+
+    // Assign kids to the slots of the current shape's packing, matching by shape only, nearest first
+    function retarget(o) {
+        const slots = layout(o.view).ch;
+        const live = o.kids.filter(k => !k.dying);
+        const pairs = [];
+        live.forEach((k, ki) => slots.forEach((sl, si) => { if (sl.id === k.id) pairs.push([Math.hypot(sl.x - k.x, sl.y - k.y), ki, si]); }));
+        pairs.sort((a, b) => a[0] - b[0]);
+        const kUsed = new Set(), sUsed = new Set();
+        for (const k of live) k.si = null;
+        for (const [, ki, si] of pairs) {
+            if (kUsed.has(ki) || sUsed.has(si)) continue;
+            kUsed.add(ki); sUsed.add(si); live[ki].si = si;
+        }
+        for (const k of live) if (k.si === null) k.dying = true;          // should not happen
+        slots.forEach((sl, si) => {                                       // nor this: grow in place
+            if (!sUsed.has(si)) o.kids.push({ id: sl.id, x: sl.x, y: sl.y, rot: o.rot * 0.6 + 0.4, ph: random(1000), top: 0, a: 0, si, tw: null });
+        });
+    }
+
+    // Take one copy of shape id out of o: the one nearest a world point, or the outermost
+    function removeKid(o, id, wx, wy) {
+        let best = -1, bd = Infinity;
+        o.kids.forEach((k, i) => {
+            if (k.id !== id || k.dying) return;
+            const w = toWorld(o, k.x, k.y);
+            const d = wx == null ? -Math.hypot(k.x, k.y) : Math.hypot(w.x - wx, w.y - wy);
+            if (d < bd) { bd = d; best = i; }
+        });
+        const k = o.kids.splice(best, 1)[0];
+        return { w: toWorld(o, k.x, k.y), rot: k.rot, ph: k.ph };
+    }
+
+    function addKid(o, id, wx, wy, rot, ph, kind, top0) {
+        const l = toLocal(o, wx, wy), d = Math.hypot(l.x, l.y) * UNIT;
+        o.kids.push({ id, x: l.x, y: l.y, rot, ph, top: top0, a: 1, si: null,
+            tw: { fx: l.x, fy: l.y, t0: millis(), kind, top0, bend: random([-1, 1]) * random(0.15, 0.35),
+                  dur: (650 + Math.min(1100, d * 1.6)) / Math.sqrt(Math.max(1, params.speed)), lw: { x: wx, y: wy } } });
+    }
+
+    const ease = t => t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+
+    function animate(o) {
+        // the membrane wraps what has reached it: settled kids, and incoming ones once they touch it
+        const full = layout(o.view).R;
+        let need = 0;
+        for (const k of o.kids) {
+            if (k.dying) continue;
+            const rk = layout(k.id).R, dk = Math.hypot(k.x, k.y);
+            if (!k.tw || dk - rk < o.visR) need = Math.max(need, dk + rk);
+        }
+        const target = need ? Math.min(need + PAD, full * 1.3) : full;
+        o.visR += (target - o.visR) * 0.07;
+        const tc = o.view === EMPTY ? [200, 220, 255] : heightColor(S.H[o.view]);
+        for (let i = 0; i < 3; i++) o.col[i] += (tc[i] - o.col[i]) * 0.05;
+        o.top += (1 - o.top) * 0.035;
+        o.memA += (1 - o.memA) * 0.045;
+        const slots = layout(o.view).ch, now = millis();
+        for (const k of o.kids) {
+            if (k.dying) { k.a -= 0.05; continue; }
+            k.a = Math.min(1, k.a + 0.05);
+            const sl = slots[k.si];
+            if (!sl) continue;
+            if (k.tw) {
+                const tw = k.tw, raw = Math.min(1, (now - tw.t0) / tw.dur), t = ease(raw);
+                const mx = (tw.fx + sl.x) / 2 - (sl.y - tw.fy) * tw.bend, my = (tw.fy + sl.y) / 2 + (sl.x - tw.fx) * tw.bend;
+                k.x = (1 - t) ** 2 * tw.fx + 2 * (1 - t) * t * mx + t * t * sl.x;
+                k.y = (1 - t) ** 2 * tw.fy + 2 * (1 - t) * t * my + t * t * sl.y;
+                k.top = tw.top0 * (1 - t) + (tw.kind === 'transport' ? 0.55 * Math.sin(Math.PI * t) : 0);
+                const w = toWorld(o, k.x, k.y), col = COL[tw.kind];
+                brush(tw.lw.x, tw.lw.y, w.x, w.y, col, (0.7 + 0.9 * Math.sqrt(layout(k.id).R)) * (0.2 + Math.sin(Math.PI * raw) ** 0.7), 200);
+                tw.lw = w;
+                if (raw >= 1) { k.tw = null; o.flash = 1; o.fcol = col; }
+            } else {
+                k.x += (sl.x - k.x) * 0.08; k.y += (sl.y - k.y) * 0.08; k.top *= 0.92;
+            }
+        }
+        o.kids = o.kids.filter(k => k.a > 0 || !k.dying);
+    }
+
+    function drawObj(o, alpha, sm = 1) {
+        const s = UNIT * sm;
+        if (o.view === EMPTY && !o.kids.length && o.sim === EMPTY) { drawLeaf(o.x, o.y, s, alpha, o.top); return; }
+        drawMembrane(o.x, o.y, o.visR * s, s, o.col, alpha * o.memA, o.top, liveOf(o), o.ph);
+        for (const k of o.kids) {
+            const c = Math.cos(o.rot), sn = Math.sin(o.rot);
+            const wx = o.x + (k.x * c - k.y * sn) * s, wy = o.y + (k.x * sn + k.y * c) * s;
+            drawShape(k.id, wx, wy, s, k.rot, alpha * Math.max(0, k.a), k.top, null, k.ph);
+        }
+    }
+
+    function makeFood() {
+        const leaf1 = S.intern(new Map([[EMPTY, 1]]));
+        return [
+            S.intern(new Map([[EMPTY, 2]])),
+            S.intern(new Map([[EMPTY, 1], [leaf1, 1]])),
+            S.intern(new Map([[leaf1, 2]])),
+            S.intern(new Map([[EMPTY, 1], [S.chain(2), 1]]))
+        ];
+    }
+
+    function totalChannels() {
+        const groups = new Map();
+        for (const o of objs) { let g = groups.get(o.sim); if (!g) groups.set(o.sim, g = []); g.push(o); }
+        const sp = [...groups.keys()];
+        const kE = engulfK();
+        const ch = []; let total = 0;
+        for (let i = 0; i < sp.length; i++) {
+            const a = sp[i], ga = groups.get(a);
+            const u = unaryMoves(a);
+            const ru = (u.Bs + u.Us) * ga.length;
+            if (ru > 0) { ch.push({ type: 'u', a, r: ru }); total += ru; }
+            for (let j = i; j < sp.length; j++) {
+                const b = sp[j], gb = groups.get(b);
+                const copies = a === b ? ga.length * (ga.length - 1) / 2 : ga.length * gb.length;
+                if (!copies) continue;
+                const pm = pairMoves(a, b);
+                const r = (pm.Ts + kE * pm.Es) * copies;
+                if (r > 0) { ch.push({ type: 'p', a, b, r }); total += r; }
+            }
+        }
+        if (params.inflow > 0) { ch.push({ type: 'in', r: params.inflow }); total += params.inflow; }
+        if (params.outflow > 0 && objs.length) { const r = params.outflow * objs.length; ch.push({ type: 'out', r }); total += r; }
+        return { ch, total, groups };
+    }
+
+    const pickW = (arr, sum) => { let x = rng() * sum; for (const v of arr) { x -= v.w; if (x <= 0) return v; } return arr[arr.length - 1]; };
+    const pickOne = arr => arr[Math.floor(rng() * arr.length)];
+
+    // Exact Gillespie across frame boundaries: carry the unused exponential hazard,
+    // so the history depends on the seed only, not on the frame rate.
+    let hazard = 1;
+    function stepSim(tTarget) {
+        let n = 0;
+        while (n < 60) {
+            const { ch, total, groups } = totalChannels();
+            if (total <= 0) { halted = true; simT = tTarget; return; }
+            halted = false;
+            const need = hazard / total;
+            if (simT + need > tTarget) { hazard -= total * (tTarget - simT); simT = tTarget; return; }
+            simT += need;
+            let x = rng() * total, c = ch[ch.length - 1];
+            for (const v of ch) { x -= v.r; if (x <= 0) { c = v; break; } }
+            fire(c, groups);
+            hazard = -Math.log(1 - rng());
+            n++;
+        }
+    }
+
+    function fire(c, groups) {
+        if (c.type === 'in') {
+            const a = rng() * TAU, r = DISH - 14;
+            const o = newObj(pickOne(food), CX + r * Math.cos(a), CY + r * Math.sin(a), -Math.cos(a) * 2.2, -Math.sin(a) * 2.2);
+            o.trail = 1; o.tcol = COL.inflow; o.fade = 0;
+            objs.push(o); return;
+        }
+        if (c.type === 'out') {
+            const o = pickOne(objs);
+            objs.splice(objs.indexOf(o), 1);
+            ghosts.push({ o, t0: millis() });
+            return;
+        }
+        eventTimes.push(simT);
+        if (c.type === 'u') {
+            const o = pickOne(groups.get(c.a));
+            const u = unaryMoves(c.a);
+            const isBud = rng() * (u.Bs + u.Us) < u.Bs;
+            const mv = isBud ? pickW(u.B, u.Bs) : pickW(u.U, u.Us);
+            const rest = S.remove(c.a, mv.c);
+            const released = isBud ? S.intern(new Map([[mv.c, 1]])) : mv.c;
+            const kw = removeKid(o, mv.c, null, null);        // the outermost copy leaves
+            o.sim = rest; o.view = rest; retarget(o);
+            let ang = Math.atan2(kw.w.y - o.y, kw.w.x - o.x);
+            if (Math.hypot(kw.w.x - o.x, kw.w.y - o.y) < 2) ang = random(TAU);
+            reach(o, ang, 0.34);
+            let n;
+            if (isBud) {   // a fresh membrane condenses around the child as it leaves
+                n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9);
+                n.kids = [{ id: mv.c, x: 0, y: 0, rot: kw.rot, ph: kw.ph, top: 0, a: 1, si: 0, tw: null }];
+                n.visR = layout(mv.c).R; n.memA = 0; n.top = 0.15;
+            } else {       // the child itself becomes free, its own membrane unchanged
+                n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9, kw.rot);
+                n.ph = kw.ph; n.top = 0;
+            }
+            const col = isBud ? COL.bud : COL.unwrap;
+            n.parent = o.uid; n.trail = 1; n.tcol = col;
+            o.flash = 0.6; o.fcol = col;
+            objs.push(n);
+            return;
+        }
+        // pair
+        const ga = groups.get(c.a), gb = groups.get(c.b);
+        const oa = pickOne(ga);
+        let ob;
+        if (c.a === c.b) { do { ob = pickOne(gb); } while (ob === oa); } else ob = pickOne(gb);
+        const pm = pairMoves(c.a, c.b), kE = engulfK();
+        const isT = rng() * (pm.Ts + kE * pm.Es) < pm.Ts;
+        if (isT) {
+            const mv = pickW(pm.T, pm.Ts);
+            const src = oa.sim === mv.src ? oa : ob, dst = src === oa ? ob : oa;
+            const newSrc = S.remove(mv.src, mv.c), newDst = S.add(mv.dst, mv.c);
+            const kw = removeKid(src, mv.c, dst.x, dst.y);     // the copy facing the partner leaves
+            if (newSrc === EMPTY) {                             // emptied membrane dissolves
+                objs.splice(objs.indexOf(src), 1);
+                ghosts.push({ o: src, t0: millis(), dissolve: true });
+            } else {
+                src.sim = newSrc; src.view = newSrc; retarget(src);
+                reach(src, Math.atan2(dst.y - src.y, dst.x - src.x), 0.24);
+            }
+            dst.sim = newDst; dst.view = newDst;
+            addKid(dst, mv.c, kw.w.x, kw.w.y, kw.rot, kw.ph, 'transport', 0);
+            retarget(dst);
+            reach(dst, Math.atan2(src.y - dst.y, src.x - dst.x), 0.16);
+        } else {
+            const mv = pickW(pm.E, pm.Es);
+            const host = oa.sim === mv.host ? oa : ob, guest = host === oa ? ob : oa;
+            host.sim = S.add(mv.host, mv.guest); host.view = host.sim;
+            objs.splice(objs.indexOf(guest), 1);
+            addKid(host, guest.view, guest.x, guest.y, guest.rot, guest.ph, 'engulf', guest.top);
+            retarget(host);
+            reach(host, Math.atan2(guest.y - host.y, guest.x - host.x), 0.32);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // P5 LIFECYCLE
+    // ═══════════════════════════════════════════════════════════════════════
+    function setup() {
+        const c = createCanvas(W, W);
+        c.parent('canvas-container');
+        pixelDensity(1);
+        traceG = createGraphics(W, W);
+        traceG.pixelDensity(1);
+        bgG = createGraphics(W, W);
+        bgG.pixelDensity(1);
+        document.querySelector('.loading')?.remove();
+        initializeSystem();
+    }
+
+    function initializeSystem() {
+        randomSeed(params.seed); noiseSeed(params.seed);
+        rng = mulberry32(params.seed * 2654435761 >>> 0);
+        S = new Store();
+        pairCache = new Map(); unaryCache = new Map(); adjCache = new Map();
+        food = makeFood();
+        objs = []; ghosts = []; uidN = 0;
+        for (const f of food) for (let k = 0; k < 8; k++) {
+            const a = random(TAU), r = DISH * 0.82 * Math.sqrt(random());
+            objs.push(newObj(f, CX + r * Math.cos(a), CY + r * Math.sin(a)));
+        }
+        paintGround();
+        simT = 0; halted = false; hazard = -Math.log(1 - rng()); eventTimes = []; history = []; nextSample = 0;
+        traceG.clear();
+        paused = false; document.getElementById('pause-btn').textContent = 'Pause';
+    }
+
+    function paintGround() {
+        const g = bgG, ctx = g.drawingContext;
+        g.background(NIGHT[0], NIGHT[1], NIGHT[2]);
+        const vg = ctx.createRadialGradient(CX, CY, DISH * 0.9, CX, CY, W * 0.75);
+        vg.addColorStop(0, 'rgba(20,28,60,0.55)'); vg.addColorStop(1, 'rgba(7,10,20,0)');
+        ctx.fillStyle = vg; ctx.fillRect(0, 0, W, W);
+        const dg = ctx.createRadialGradient(CX - 90, CY - 120, 20, CX, CY, DISH);
+        dg.addColorStop(0, '#18244a'); dg.addColorStop(0.7, '#0e1631'); dg.addColorStop(1, '#0a1024');
+        ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(CX, CY, DISH, 0, TAU); ctx.fill();
+        g.noStroke();
+        for (let i = 0; i < 700; i++) {        // drifting motes, seeded
+            const a = random(TAU), r = DISH * Math.sqrt(random());
+            g.fill(180, 205, 255, random(6, 40)); g.circle(CX + r * Math.cos(a), CY + r * Math.sin(a), random(0.6, 2.2));
+        }
+        ctx.shadowBlur = 28; ctx.shadowColor = 'rgba(110,150,255,0.55)';
+        g.noFill(); g.stroke(150, 180, 255, 70); g.strokeWeight(1.6); g.circle(CX, CY, 2 * DISH);
+        ctx.shadowBlur = 0;
+        g.stroke(150, 180, 255, 14); g.strokeWeight(12); g.circle(CX, CY, 2 * DISH - 14);
+    }
+
+    function zoom() {
+        let area = 0;
+        for (const o of objs) { const r = layout(o.view).R; area += r * r; }
+        const target = Math.min(13, Math.max(5, Math.sqrt(0.15 * DISH * DISH / Math.max(area, 1))));
+        UNIT += (target - UNIT) * 0.01;
+    }
+
+    function physics() {
+        const t = frameCount * 0.0016;
+        const n = objs.length;
+        for (let i = 0; i < n; i++) {
+            const o = objs[i], r = radiusOf(o);
+            const ang = noise(o.x * 0.0022, o.y * 0.0022, t) * TAU * 2.2;
+            const drift = 0.075 / Math.sqrt(0.6 + r / 18);
+            o.vx += Math.cos(ang) * drift; o.vy += Math.sin(ang) * drift;
+            for (let j = i + 1; j < n; j++) {
+                const p = objs[j], rp = radiusOf(p);
+                const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 0.01, md = r + rp + 4;
+                if (d < md) {
+                    const kin = (o.parent === p.uid && millis() - o.born < 1800) || (p.parent === o.uid && millis() - p.born < 1800);
+                    const f = Math.min((md - d) * 0.045, kin ? 0.2 : 2.5), mo = r * r + 30, mp = rp * rp + 30, tot = mo + mp;
+                    o.vx -= dx / d * f * mp / tot * 2; o.vy -= dy / d * f * mp / tot * 2;
+                    p.vx += dx / d * f * mo / tot * 2; p.vy += dy / d * f * mo / tot * 2;
+                }
+            }
+            const dc = Math.hypot(o.x - CX, o.y - CY);
+            if (dc + r > DISH - 6) {
+                const f = (dc + r - DISH + 6) * 0.06;
+                o.vx -= (o.x - CX) / dc * f; o.vy -= (o.y - CY) / dc * f;
+            }
+        }
+        for (const o of objs) {
+            o.vx *= 0.9; o.vy *= 0.9;
+            o.px = o.x; o.py = o.y;
+            o.x += o.vx; o.y += o.vy;
+            o.rot += o.spin;
+            o.flash *= 0.93;
+            o.fade = Math.min(1, o.fade + 0.04);
+            animate(o);
+        }
+    }
+
+    function draw() {
+        const dtReal = Math.min(deltaTime, 50) / 1000;
+        if (!paused) {
+            stepSim(simT + params.speed * dtReal);
+            while (simT >= nextSample) { sampleHistory(); nextSample += 0.5; }
+        }
+        zoom();
+        physics();
+
+        // ink memory: erase a little every few frames (coarse steps avoid 8-bit residue)
+        if (params.memory < 1) {
+            const every = Math.round(lerp(1, 24, params.memory));
+            if (frameCount % every === 0) { traceG.erase(18, 0); traceG.rect(0, 0, W, W); traceG.noErase(); }
+        }
+
+        // brush trails of newborn objects
+        traceG.strokeCap(ROUND);
+        for (const o of objs) {
+            if (o.trail > 0.02 && o.tcol) {
+                brush(o.px, o.py, o.x, o.y, o.tcol, 0.6 + 2.4 * o.trail, 210 * o.trail);
+                o.trail *= 0.955;
+            }
+        }
+
+        // ground, then ink glowing on top of it
+        image(bgG, 0, 0);
+        blendMode(ADD);
+        image(traceG, 0, 0);
+
+        // adjacency threads
+        if (params.threads > 0) {
+            stroke(150, 180, 255, 30 * params.threads); strokeWeight(0.8);
+            for (let i = 0; i < objs.length; i++) for (let j = i + 1; j < objs.length; j++) {
+                const a = objs[i], b = objs[j];
+                if (a.view !== EMPTY && b.view !== EMPTY && adjacent(a.view, b.view)) line(a.x, a.y, b.x, b.y);
+            }
+        }
+
+        // ghosts: diluted objects fade and shrink; emptied membranes dissolve outward
+        ghosts = ghosts.filter(g => {
+            const t = (millis() - g.t0) / (g.dissolve ? 650 : 900);
+            if (t >= 1) return false;
+            if (g.dissolve) { g.o.visR *= 1.006; drawObj(g.o, (1 - t) ** 2); }
+            else drawObj(g.o, 1 - t, 1 - 0.35 * t);
+            return true;
+        });
+
+        // objects, large first so small ones sit on top
+        const order = [...objs].sort((a, b) => b.visR - a.visR);
+        for (const o of order) {
+            if (o.flash > 0.03 && o.fcol) {
+                noFill(); stroke(o.fcol[0], o.fcol[1], o.fcol[2], 90 * o.flash); strokeWeight(1.4);
+                circle(o.x, o.y, 2 * radiusOf(o) + 22 * (1 - o.flash) + 6);
+            }
+            drawObj(o, o.fade);
+        }
+        blendMode(BLEND);
+
+        drawHud();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // CENSUS + HUD
+    // ═══════════════════════════════════════════════════════════════════════
+    function census() {
+        let internal = 0, depth = 0, bare = 0, leaves = 0;
+        const nodesOf = new Map();
+        const nodes = id => {
+            if (id === EMPTY) return 0;
+            if (nodesOf.has(id)) return nodesOf.get(id);
+            let k = 1; for (const [c, m] of S.kids[id]) k += m * nodes(c);
+            nodesOf.set(id, k); return k;
+        };
+        for (const o of objs) {
+            internal += nodes(o.sim); depth = Math.max(depth, S.H[o.sim]);
+            if (o.sim === EMPTY) bare++; leaves += S.L[o.sim];
+        }
+        while (eventTimes.length && eventTimes[0] < simT - 10) eventTimes.shift();
+        const rate = eventTimes.length / Math.min(10, Math.max(simT, 0.5));
+        return { objects: objs.length, internal, depth, bare, leaves, rate };
+    }
+
+    function sampleHistory() {
+        const c = census();
+        history.push({ t: simT, objects: c.objects, rate: c.rate });
+        if (history.length > 240) history.shift();
+    }
+
+    function phaseName(c) {
+        if (halted) return 'halted';
+        if (c.objects <= 4) return 'condensed';
+        if (c.objects >= 30 && c.bare > 0.7 * c.objects) return 'evaporated';
+        return 'fluid';
+    }
+
+    function drawHud() {
+        const c = census();
+        noStroke(); textFont('Poppins');
+        // top-left: phase
+        fill(INK[0], INK[1], INK[2], 230); textSize(26); textAlign(LEFT, TOP);
+        text(phaseName(c), 34, 30);
+        fill(INK[0], INK[1], INK[2], 140); textSize(15);
+        const open = params.inflow > 0 || params.outflow > 0;
+        text((open ? 'open flow reactor' : 'closed compartment') + '\n' + (params.kernelSet === 'local' ? 'local set' : 'free set') + ' · engulf k ' + engulfK().toFixed(2), 34, 64);
+
+        // top-right: time
+        textAlign(RIGHT, TOP); fill(INK[0], INK[1], INK[2], 230); textSize(26);
+        text('t ' + simT.toFixed(1), W - 34, 30);
+        fill(INK[0], INK[1], INK[2], 140); textSize(15);
+        text(c.rate.toFixed(1) + ' firings / unit', W - 34, 64);
+
+        // bottom-left: census
+        textAlign(LEFT, BOTTOM);
+        const rows = [['objects', c.objects], ['internal nodes', c.internal], ['max depth', c.depth], ['bare leaves', c.bare], ['leaves', c.leaves]];
+        rows.forEach(([k, v], i) => {
+            const y = W - 34 - (rows.length - 1 - i) * 22;
+            fill(INK[0], INK[1], INK[2], 140); textSize(14); text(k, 34, y);
+            fill(INK[0], INK[1], INK[2], 230); textSize(15); text(v, 150, y);
+        });
+
+        // bottom-right: sparklines (objects, firing rate)
+        if (history.length > 2) {
+            const x1 = W - 34, x0 = x1 - 170;
+            spark('objects', history.map(h => h.objects), x0, x1, W - 96, GLOW[0]);
+            spark('firing', history.map(h => h.rate), x0, x1, W - 40, COL.transport);
+        }
+    }
+
+    function spark(label, vals, x0, x1, yBase, col) {
+        const hi = Math.max(1, ...vals), h = 30;
+        noFill(); stroke(col[0], col[1], col[2], 190); strokeWeight(1.6);
+        beginShape();
+        vals.forEach((v, i) => vertex(lerp(x0, x1, i / (vals.length - 1)), yBase - (v / hi) * h));
+        endShape();
+        noStroke(); fill(INK[0], INK[1], INK[2], 140); textSize(13); textAlign(RIGHT, TOP);
+        text(label + ' ' + Math.round(vals[vals.length - 1]), x1, yBase + 3);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // UI HANDLERS
+    // ═══════════════════════════════════════════════════════════════════════
+    function fmt(name, v) {
+        if (name === 'engulfLog') return Math.pow(10, v).toFixed(2);
+        if (name === 'speed') return (+v).toFixed(1);
+        if (name === 'memory' || name === 'threads') return (+v).toFixed(2);
+        return String(v);
+    }
+    function updateParam(name, value) {
+        params[name] = name === 'kernelSet' ? value : parseFloat(value);
+        const disp = document.getElementById(name + '-value');
+        if (disp) disp.textContent = fmt(name, params[name]);
+        if (name === 'kernelSet') { pairCache = new Map(); unaryCache = new Map(); }
+    }
+    function syncUI() {
+        for (const k of ['engulfLog', 'inflow', 'outflow', 'speed', 'memory', 'threads']) {
+            document.getElementById(k).value = params[k];
+            document.getElementById(k + '-value').textContent = fmt(k, params[k]);
+        }
+        document.getElementById('kernelSet').value = params.kernelSet;
+    }
+    function preset(name) {
+        const P = {
+            local: { kernelSet: 'local', engulfLog: -1, inflow: 0, outflow: 0 },
+            condensed: { kernelSet: 'local', engulfLog: 0, inflow: 0, outflow: 0 },
+            fluid: { kernelSet: 'free', engulfLog: -1, inflow: 0, outflow: 0 },
+            evaporated: { kernelSet: 'free', engulfLog: Math.log10(0.03), inflow: 0, outflow: 0 },
+            flow: { kernelSet: 'local', engulfLog: -1, inflow: 20, outflow: 0.5 }
+        }[name];
+        Object.assign(params, P);
+        pairCache = new Map(); unaryCache = new Map();
+        syncUI();
+        initializeSystem();
+    }
+    function togglePause() {
+        paused = !paused;
+        document.getElementById('pause-btn').textContent = paused ? 'Play' : 'Pause';
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // SEED CONTROL
+    // ═══════════════════════════════════════════════════════════════════════
+    function updateSeedDisplay() { document.getElementById('seed-input').value = params.seed; }
+    function updateSeed() {
+        const v = parseInt(document.getElementById('seed-input').value);
+        if (v && v > 0) { params.seed = v; initializeSystem(); } else updateSeedDisplay();
+    }
+    function previousSeed() { params.seed = Math.max(1, params.seed - 1); updateSeedDisplay(); initializeSystem(); }
+    function nextSeed() { params.seed = params.seed + 1; updateSeedDisplay(); initializeSystem(); }
+    function randomSeedAndUpdate() { params.seed = Math.floor(Math.random() * 999999) + 1; updateSeedDisplay(); initializeSystem(); }
+    function resetParameters() {
+        params = { ...defaultParams };
+        pairCache = new Map(); unaryCache = new Map();
+        syncUI(); updateSeedDisplay(); initializeSystem();
+    }
+    window.addEventListener('load', updateSeedDisplay);
+    </script>
+</body>
+</html>
