@@ -8,6 +8,13 @@
 
 *Above:* the dish as an open flow reactor (food in, dilution out, well-mixed), drawn by [`art/grayscott.html`](art/grayscott.html). Each free box is one blob of Gray–Scott pattern. Engulfing fuses two blobs. Releasing a child pinches a lobe off.
 
+## Papers
+
+- **[Closure, Attractors and the Life Continuum](docs/closure-attractors-life-continuum.pdf)** (PDF). The theory behind the plan: propositions P1–P6, Theorems 1–3, the noise extension, and how templates ignite. Every prediction in [`PLAN.md`](PLAN.md) comes from here.
+- **[When does template memory beat switch memory?](docs/template-vs-switch-memory.pdf)** (PDF). Switch capacity under a growth-law budget, the selective advantage a template needs to replace switches, and the ignition of templated replication. Stage 8 tests it.
+
+The remaining `claude.ai` links (source chats in `NOTES.md` and `reference/`, and the cross-links between the two art views) are private. Everything needed to run and check the results is in this repo.
+
 ## Quick start
 
 Python 3.10+.
@@ -55,11 +62,11 @@ On top of these:
 | `experiments/` | One script per stage of the plan |
 | `tests/` | Store vs Matula arithmetic, oracle equivalence, conservation and reversibility of kernels, engine, spatial world, instrumentation |
 | `art/` | Browser views of the dish (p5.js) |
-| `docs/` | The README GIF and [`make_gif.js`](docs/make_gif.js), which regenerates it (Node + Playwright + ffmpeg) |
+| `docs/` | The two papers as PDF, the README GIF, and the scripts that build them: [`make_gif.js`](docs/make_gif.js) and [`build_pdf.js`](docs/build_pdf.js) |
 
 ## Status
 
-The full plan, with predictions and gates, is in [`PLAN.md`](PLAN.md). Findings, newest first, are in [`NOTES.md`](NOTES.md).
+The full plan, with predictions and gates, is in [`PLAN.md`](PLAN.md); the theory behind it is in the [papers](#papers). Findings, newest first, are in [`NOTES.md`](NOTES.md).
 
 | Stage | State |
 | --- | --- |
@@ -69,10 +76,6 @@ The full plan, with predictions and gates, is in [`PLAN.md`](PLAN.md). Findings,
 | 2 Closure: catalysis graph, max RAF, knockouts | Next, with the local set |
 | 3–7 Growth and division, attractors, heredity, capacity, cost vs crosstalk | Planned |
 | 8 Templates: templated joining | Designed (`NOTES.md`, 2026-11-03) |
-
-## Theory
-
-The theory behind each prediction is in *Closure, Attractors and the Life Continuum*: propositions P1–P6, Theorems 1–3 and the noise extension. That document and the `claude.ai` links in `NOTES.md`, `PLAN.md`, `reference/` and `art/` are private for now. Everything needed to run and check the results is in this repo.
 
 ## License
 

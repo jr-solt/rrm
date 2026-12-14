@@ -1,6 +1,6 @@
 # RRM test plan
 
-Exported from the **RRM test plan** section of [Closure, Attractors and the Life Continuum](https://claude.ai/artifact/Y9TLjNDQijGDKB4UKb6eZh), where the theory behind each prediction lives (propositions P1–P6, Theorems 1–3, the noise extension).
+Exported from the **RRM test plan** section of [Closure, Attractors and the Life Continuum](docs/closure-attractors-life-continuum.pdf), where the theory behind each prediction lives (propositions P1–P6, Theorems 1–3, the noise extension).
 
 The theorem can be tested only after the substrate has three things the July prototype lacked: inflow, catalysis and randomness. These settle the design fork left open in July (which constraint to relax): **relax conservation at the boundary, context-freedom and determinism; never accept normal forms.**
 

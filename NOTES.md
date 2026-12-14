@@ -17,7 +17,7 @@ Every pair event's gap is ≤ 0.50. Space keeps firing and shows no monotone, bu
 
 ## 2026-11-03 — Theory: how templates ignite (Test 13), and what it asks of Stage 8
 
-From the doc ([Closure, Attractors and the Life Continuum](https://claude.ai/artifact/Y9TLjNDQijGDKB4UKb6eZh), section "Extension: how templates ignite"). Test 13 is a mean-field templated-ligation model outside this repo: binary strands, each made on its complement, copying rate ∝ (pair concentration)^n, building blocks supplied by metabolism.
+From the doc ([Closure, Attractors and the Life Continuum](docs/closure-attractors-life-continuum.pdf), section "Extension: how templates ignite"). Test 13 is a mean-field templated-ligation model outside this repo: binary strands, each made on its complement, copying rate ∝ (pair concentration)^n, building blocks supplied by metabolism.
 
 - **A template is a switch indexed by sequence.** n = 1 gives no memory (the best copier always wins). With n > 1, each sequence is its own stable state, and every state costs the same, so Theorem 1's cost ceiling doesn't apply. Memory reaches 0.88 bits per nucleotide (the maximum at L = 8) when every sequence copies alike, and 0.38 / 0.67 / 0.86 at n = 1.5 / 2 / 3 when folding strands copy worse.
 - **Supply switches copying on; a bias picks the winner.** No winner appears from uniform untemplated synthesis (first-order transition). With untemplated synthesis at 1% of supply biased 100× toward one pair, copying ignites and that pair wins, though it copies about half as well as the best. A metabolic state's composition gets written into a sequence.
