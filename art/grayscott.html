@@ -167,7 +167,7 @@
                         <button class="button ghost" style="grid-column: 1 / -1" onclick="document.getElementById('pattern-file').click()">Upload pattern image…</button>
                     </div>
                     <input type="file" id="pattern-file" accept="image/*" style="display:none" onchange="if (this.files[0]) loadPattern(this.files[0]); this.value = ''">
-                    <div class="hint">Or drop an image on the square. It is tiled and turned to ink (dark is ink) and fills every box; nested boxes wear it finer. The fluid still carries it. Nothing is uploaded anywhere: it stays in your browser.</div>
+                    <div class="hint">Or drop an image on the square. Its forms become the blobs: tiled inside every box, its dark parts let the reaction grow ink and its light parts starve it, so the ink grows into its shapes; nested boxes wear it finer. Nothing is uploaded anywhere: it stays in your browser.</div>
                 </div>
                 <div class="control-group" id="patScale-group" style="opacity:0.4">
                     <label for="patScale">Pattern size</label>
@@ -873,6 +873,7 @@
     // ink density rises with depth: 1 maze, 2 coral, 3 labyrinth, 4+ solid with pores
     const REG = [DEAD, [0.037, 0.06], [0.0545, 0.062], [0.029, 0.057], [0.039, 0.058]];
     const PURE = [0.039, 0.058];     // one solid, porous blob per box
+    const GROW = [0.039, 0.058];     // your image's dark parts: solid, porous ink that fills its form
     let U, V, U2, V2, Fm, Km, FmT, KmT, depthCv, depthCtx, outImg, out32;
 
     function initField() {
@@ -953,10 +954,19 @@
             return true;
         });
         const d = g.getImageData(0, 0, N, N).data;
+        const td = params.look === 'image' && texPat ? paintTex() : null;
         for (let i = 0, p = 0; i < N * N; i++, p += 4) {
             const lev = Math.round(d[p] / 32);
             const r = d[p + 1] > 0 && lev === 0 ? SPOT : lev === 0 ? DEAD : params.texture ? REG[Math.min(4, lev)] : PURE;
-            FmT[i] = r[0]; KmT[i] = r[1];
+            FmT[i] = r[0]; KmT[i] = r[1]; growMask[i] = 0;
+            // your image: inside a membrane, its dark parts grow ink and its light parts kill it,
+            // so the reaction grows blobs in the image's forms (edges stay soft, as grown)
+            if (td && lev > 0 && td[p + 3] > 0) {
+                let t = (td[p] / 255 - 0.3) / 0.4; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
+                const G = GROW;
+                FmT[i] = DEAD[0] + (G[0] - DEAD[0]) * t; KmT[i] = DEAD[1] + (G[1] - DEAD[1]) * t;
+                growMask[i] = t > 0.8 ? 1 : 0;
+            }
         }
         // cells ease toward their new regime, so patterns retreat and re-form gradually
         const a = snap ? 1 : 0.06;
@@ -1096,7 +1106,7 @@
     // its own frame, finer with depth. The ink field V relaxes toward it where there are
     // boxes and fades elsewhere, and the fluid still carries it, so it flows and re-forms.
     // ═══════════════════════════════════════════════════════════════════════
-    let tile = null, texPat = null, texCv, texCtx;
+    let tile = null, texPat = null, texCv, texCtx, growMask = new Uint8Array(N * N);
 
     function loadPattern(file) {
         const img = new Image(), url = URL.createObjectURL(file);
@@ -1135,14 +1145,13 @@
 
     // fill a disc with the tile, in a frame turning with rot; deeper membranes wear it finer
     function texDisc(x, y, r, rot, lev) {
-        const g = texCtx, s = 0.4 * params.patScale * (params.texture ? Math.max(0.3, Math.pow(0.62, lev - 1)) : 1);
+        const g = texCtx, s = params.patScale * (params.texture ? Math.max(0.5, Math.pow(0.8, lev - 1)) : 1);   // tile px -> cells: forms must stay wider than the reaction's ~8-cell wavelength
         texPat.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(rot * 57.29578).scaleSelf(s));
         g.fillStyle = texPat; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
     }
     function texShape(id, x, y, rot, lev) {
         if (id === EMPTY) return;
         const L = layout(id), k = UNIT / CELL, r = L.R * k, g = texCtx;
-        g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, r + 0.9, 0, TAU); g.fill();   // a thin clear rim keeps nested boxes legible
         texDisc(x, y, r, rot, lev);
         const c = Math.cos(rot), sn = Math.sin(rot);
         for (const ch of L.ch) texShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k, rot * 0.6 + 0.4, lev + 1);
@@ -1168,25 +1177,35 @@
         }
     }
 
-    function stepImage() {
+    // paint every box's tiled image (alpha: inside a membrane; red: ink) into texCtx
+    function paintTex() {
         const g = texCtx;
         g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, N, N);
-        for (const o of objs) {
-            if (o.grow !== undefined && o.grow < 1) o.grow = Math.min(1, o.grow + 0.02);
-            texObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
-        }
+        for (const o of objs) texObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
         const now = millis();
-        ghosts = ghosts.filter(gh => { const t = (now - gh.t0) / 1400; if (t >= 1) return false; texObj(gh.o, 1 - t * t); return true; });
-        const d = g.getImageData(0, 0, N, N).data, rate = 0.1 * params.steps / 12;
-        for (let y = 1; y < N - 1; y++) for (let x = 1, i = y * N + 1, p = i * 4; x < N - 1; x++, i++, p += 4) {
-            const a = d[p + 3] / 255;
-            V[i] += a * rate * (d[p] / 255 - V[i]) - (1 - a) * rate * 0.8 * V[i];
+        for (const gh of ghosts) { const t = Math.min(1, (now - gh.t0) / 1400); texObj(gh.o, 1 - t * t); }
+        return g.getImageData(0, 0, N, N).data;
+    }
+
+    function meanV(cx, cy, r) {
+        let s = 0, n = 0;
+        for (let y = Math.max(1, cy - r | 0); y <= Math.min(N - 2, cy + r | 0); y++)
+            for (let x = Math.max(1, cx - r | 0); x <= Math.min(N - 2, cx + r | 0); x++) { s += V[y * N + x]; n++; }
+        return n ? s / n : 0;
+    }
+
+    // dark parts of the image that hold no ink yet get a seed, so every form can grow
+    function seedImage() {
+        for (let n = 0; n < 200; n++) {
+            const x = 4 + (random() * (N - 8) | 0), y = 4 + (random() * (N - 8) | 0), i = y * N + x;
+            if (!growMask[i] || meanV(x, y, 3) > 0.01) continue;    // only where no ink is near
+            seed(x, y, 1.6, 1);
         }
     }
 
     // bilinear upsample with a soft threshold: crisp, anti-aliased black and white
     function render() {
-        const inv = params.invert, img = params.look === 'image';
+        const inv = params.invert;
         let p = 0;
         for (let oy = 0; oy < OUT; oy++) {
             const gy = Math.min(N - 1.001, Math.max(0, (oy + 0.5) / SCALE - 0.5)), y0 = gy | 0, fy = gy - y0;
@@ -1194,7 +1213,7 @@
                 const gx = Math.min(N - 1.001, Math.max(0, (ox + 0.5) / SCALE - 0.5)), x0 = gx | 0, fx = gx - x0;
                 const i = y0 * N + x0;
                 const v = (V[i] * (1 - fx) + V[i + 1] * fx) * (1 - fy) + (V[i + N] * (1 - fx) + V[i + N + 1] * fx) * fy;
-                let t = img ? (v - 0.5) * 7 + 0.5 : (v - 0.16) * 24; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
+                let t = (v - 0.16) * 24; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
                 let c = inv ? 12 + 238 * t : 250 - 236 * t;
                 c = c | 0;
                 out32[p] = 0xff000000 | (c << 16) | (c << 8) | c;
@@ -1349,13 +1368,11 @@
             while (simT >= nextSample) { sampleHistory(); nextSample += 0.5; }
             zoom();
             physics();
-            if (params.look === 'image' && texPat) { stepFlow(); stepImage(); }
-            else {
-                updateRegimes(false);
-                stepFlow();
-                stepField(params.steps);
-                if (frameCount % 8 === 0) tendSeeds();
-            }
+            updateRegimes(false);
+            stepFlow();
+            stepField(params.steps);
+            if (frameCount % 8 === 0) tendSeeds();
+            if (params.look === 'image' && texPat && frameCount % 6 === 0) seedImage();
         }
         render();
         if (frameCount % 10 === 0) caption();
