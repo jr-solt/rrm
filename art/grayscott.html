@@ -157,6 +157,25 @@
 
             <div class="control-section">
                 <h3>Look</h3>
+                <div class="control-group">
+                    <label for="look">Pattern</label>
+                    <select id="look" onchange="setLook(this.value)">
+                        <option value="gs">Grown: Gray-Scott reaction-diffusion</option>
+                        <option value="image">Your image</option>
+                    </select>
+                    <div class="button-row" style="margin-top:8px">
+                        <button class="button ghost" style="grid-column: 1 / -1" onclick="document.getElementById('pattern-file').click()">Upload pattern image…</button>
+                    </div>
+                    <input type="file" id="pattern-file" accept="image/*" style="display:none" onchange="if (this.files[0]) loadPattern(this.files[0]); this.value = ''">
+                    <div class="hint">Or drop an image on the square. It is tiled and turned to ink (dark is ink) and fills every box; nested boxes wear it finer. The fluid still carries it. Nothing is uploaded anywhere: it stays in your browser.</div>
+                </div>
+                <div class="control-group" id="patScale-group" style="opacity:0.4">
+                    <label for="patScale">Pattern size</label>
+                    <div class="slider-container">
+                        <input type="range" id="patScale" min="0.3" max="3" step="0.05" value="1" oninput="updateParam('patScale', this.value)">
+                        <span class="value-display" id="patScale-value">1</span>
+                    </div>
+                </div>
                 <label class="toggle"><input type="checkbox" id="texture" checked onchange="updateParam('texture', this.checked)"> Texture by nesting depth</label>
                 <div class="hint" style="margin:2px 0 12px 28px">Off: every box is one plain cluster, and only connectivity carries meaning.</div>
                 <label class="toggle"><input type="checkbox" id="invert" onchange="updateParam('invert', this.checked)"> White on black</label>
@@ -273,6 +292,8 @@
         steps: 12,
         pull: 0.8,
         spatial: true,
+        look: 'gs',
+        patScale: 1,
         visc: 0.6,
         box: 36
     };
@@ -1070,9 +1091,102 @@
         }
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // IMAGE PATTERN. An uploaded image, tiled as ink (dark = ink), fills each membrane in
+    // its own frame, finer with depth. The ink field V relaxes toward it where there are
+    // boxes and fades elsewhere, and the fluid still carries it, so it flows and re-forms.
+    // ═══════════════════════════════════════════════════════════════════════
+    let tile = null, texPat = null, texCv, texCtx;
+
+    function loadPattern(file) {
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = () => {
+            const sc = 160 / Math.max(img.width, img.height);
+            const w = Math.max(8, Math.round(img.width * sc)), h = Math.max(8, Math.round(img.height * sc));
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const g = c.getContext('2d', { willReadFrequently: true });
+            g.drawImage(img, 0, 0, w, h);
+            const id = g.getImageData(0, 0, w, h), d = id.data;
+            let lo = 255, hi = 0;
+            const lum = new Float32Array(w * h);
+            for (let i = 0, p = 0; i < w * h; i++, p += 4) {           // transparent counts as paper
+                const a = d[p + 3] / 255, L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) * a + 255 * (1 - a);
+                lum[i] = L; lo = Math.min(lo, L); hi = Math.max(hi, L);
+            }
+            for (let i = 0, p = 0; i < w * h; i++, p += 4) {           // contrast-stretched ink
+                const v = Math.round(255 * (1 - (lum[i] - lo) / Math.max(1, hi - lo)));
+                d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
+            }
+            g.putImageData(id, 0, 0);
+            tile = c; texPat = texCtx.createPattern(c, 'repeat');
+            URL.revokeObjectURL(url);
+            setLook('image');
+        };
+        img.onerror = () => URL.revokeObjectURL(url);
+        img.src = url;
+    }
+
+    function setLook(v) {
+        if (v === 'image' && !tile) { document.getElementById('pattern-file').click(); v = 'gs'; }
+        params.look = v;
+        document.getElementById('look').value = v;
+        document.getElementById('patScale-group').style.opacity = v === 'image' ? 1 : 0.4;
+    }
+
+    // fill a disc with the tile, in a frame turning with rot; deeper membranes wear it finer
+    function texDisc(x, y, r, rot, lev) {
+        const g = texCtx, s = 0.4 * params.patScale * (params.texture ? Math.max(0.3, Math.pow(0.62, lev - 1)) : 1);
+        texPat.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(rot * 57.29578).scaleSelf(s));
+        g.fillStyle = texPat; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    }
+    function texShape(id, x, y, rot, lev) {
+        if (id === EMPTY) return;
+        const L = layout(id), k = UNIT / CELL, r = L.R * k, g = texCtx;
+        g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, r + 0.9, 0, TAU); g.fill();   // a thin clear rim keeps nested boxes legible
+        texDisc(x, y, r, rot, lev);
+        const c = Math.cos(rot), sn = Math.sin(rot);
+        for (const ch of L.ch) texShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k, rot * 0.6 + 0.4, lev + 1);
+    }
+    function texDot(x, y, r) { texCtx.fillStyle = '#fff'; texCtx.beginPath(); texCtx.arc(x, y, r, 0, TAU); texCtx.fill(); }
+
+    function texObj(o, scale) {
+        const ox = o.x / CELL, oy = o.y / CELL, rc = radiusOf(o) / CELL * scale;
+        if (rc < 0.5) return;
+        if (rc < 7 || (o.view === EMPTY && !o.kids.length)) texDot(ox, oy, (o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7)) * scale);
+        else {
+            texDisc(ox, oy, rc, o.rot, 1);
+            for (const k of o.kids) {
+                if (k.dying || k.tw) continue;
+                const w = toWorld(o, k.x, k.y);
+                texShape(k.id, w.x / CELL, w.y / CELL, k.rot, 2);
+            }
+        }
+        for (const k of o.kids) {                       // a child in transit wears its own patch
+            if (k.dying || !k.tw) continue;
+            const w = toWorld(o, k.x, k.y), R = footR(k.id);
+            if (R < 7) texDot(w.x / CELL, w.y / CELL, R); else texShape(k.id, w.x / CELL, w.y / CELL, k.rot, 2);
+        }
+    }
+
+    function stepImage() {
+        const g = texCtx;
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, N, N);
+        for (const o of objs) {
+            if (o.grow !== undefined && o.grow < 1) o.grow = Math.min(1, o.grow + 0.02);
+            texObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
+        }
+        const now = millis();
+        ghosts = ghosts.filter(gh => { const t = (now - gh.t0) / 1400; if (t >= 1) return false; texObj(gh.o, 1 - t * t); return true; });
+        const d = g.getImageData(0, 0, N, N).data, rate = 0.1 * params.steps / 12;
+        for (let y = 1; y < N - 1; y++) for (let x = 1, i = y * N + 1, p = i * 4; x < N - 1; x++, i++, p += 4) {
+            const a = d[p + 3] / 255;
+            V[i] += a * rate * (d[p] / 255 - V[i]) - (1 - a) * rate * 0.8 * V[i];
+        }
+    }
+
     // bilinear upsample with a soft threshold: crisp, anti-aliased black and white
     function render() {
-        const inv = params.invert;
+        const inv = params.invert, img = params.look === 'image';
         let p = 0;
         for (let oy = 0; oy < OUT; oy++) {
             const gy = Math.min(N - 1.001, Math.max(0, (oy + 0.5) / SCALE - 0.5)), y0 = gy | 0, fy = gy - y0;
@@ -1080,7 +1194,7 @@
                 const gx = Math.min(N - 1.001, Math.max(0, (ox + 0.5) / SCALE - 0.5)), x0 = gx | 0, fx = gx - x0;
                 const i = y0 * N + x0;
                 const v = (V[i] * (1 - fx) + V[i + 1] * fx) * (1 - fy) + (V[i + N] * (1 - fx) + V[i + N + 1] * fx) * fy;
-                let t = (v - 0.16) * 24; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
+                let t = img ? (v - 0.5) * 7 + 0.5 : (v - 0.16) * 24; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
                 let c = inv ? 12 + 238 * t : 250 - 236 * t;
                 c = c | 0;
                 out32[p] = 0xff000000 | (c << 16) | (c << 8) | c;
@@ -1098,6 +1212,11 @@
         pixelDensity(1);
         depthCv = document.createElement('canvas'); depthCv.width = depthCv.height = N;
         depthCtx = depthCv.getContext('2d', { willReadFrequently: true });
+        texCv = document.createElement('canvas'); texCv.width = texCv.height = N;
+        texCtx = texCv.getContext('2d', { willReadFrequently: true });
+        const cc = document.getElementById('canvas-container');
+        cc.addEventListener('dragover', e => e.preventDefault());
+        cc.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) loadPattern(f); });
         outImg = drawingContext.createImageData(OUT, OUT);
         out32 = new Uint32Array(outImg.data.buffer);
         document.querySelector('.loading')?.remove();
@@ -1230,10 +1349,13 @@
             while (simT >= nextSample) { sampleHistory(); nextSample += 0.5; }
             zoom();
             physics();
-            updateRegimes(false);
-            stepFlow();
-            stepField(params.steps);
-            if (frameCount % 8 === 0) tendSeeds();
+            if (params.look === 'image' && texPat) { stepFlow(); stepImage(); }
+            else {
+                updateRegimes(false);
+                stepFlow();
+                stepField(params.steps);
+                if (frameCount % 8 === 0) tendSeeds();
+            }
         }
         render();
         if (frameCount % 10 === 0) caption();
@@ -1275,14 +1397,14 @@
     // ═══════════════════════════════════════════════════════════════════════
     // UI HANDLERS
     // ═══════════════════════════════════════════════════════════════════════
-    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull', 'box', 'visc'];
+    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull', 'box', 'visc', 'patScale'];
     function fmt(name, v) {
         if (name === 'engulfLog') return Math.pow(10, v).toFixed(2);
         if (name === 'speed') return (+v).toFixed(1);
         return String(v);
     }
     function updateParam(name, value) {
-        params[name] = (name === 'kernelSet' || typeof value === 'boolean') ? value : parseFloat(value);
+        params[name] = (name === 'kernelSet' || name === 'look' || typeof value === 'boolean') ? value : parseFloat(value);
         const disp = document.getElementById(name + '-value');
         if (disp) disp.textContent = fmt(name, params[name]);
         if (name === 'kernelSet') { pairCache = new Map(); unaryCache = new Map(); }
@@ -1296,6 +1418,7 @@
         document.getElementById('texture').checked = params.texture;
         document.getElementById('invert').checked = params.invert;
         document.getElementById('spatial').checked = params.spatial;
+        setLook(params.look);
     }
     function preset(name) {
         const P = {
