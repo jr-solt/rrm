@@ -677,12 +677,13 @@
     // ink density rises with depth: 1 maze, 2 coral, 3 labyrinth, 4+ solid with pores
     const REG = [DEAD, [0.037, 0.06], [0.0545, 0.062], [0.029, 0.057], [0.039, 0.058]];
     const PURE = [0.039, 0.058];     // one solid, porous blob per box
-    let U, V, U2, V2, Fm, Km, ring = [], depthCv, depthCtx, outImg, out32;
+    let U, V, U2, V2, Fm, Km, FmT, KmT, depthCv, depthCtx, outImg, out32;
 
     function initField() {
         U = new Float32Array(N * N).fill(1); V = new Float32Array(N * N);
         U2 = new Float32Array(N * N).fill(1); V2 = new Float32Array(N * N);
         Fm = new Float32Array(N * N); Km = new Float32Array(N * N);
+        FmT = new Float32Array(N * N); KmT = new Float32Array(N * N);
         for (const o of objs) seed(o.x / CELL, o.y / CELL, Math.max(2, radiusOf(o) / CELL * 0.7), 0.5);
     }
 
@@ -704,31 +705,65 @@
         for (const ch of L.ch) paintShape(ch.id, x + (ch.x * c - ch.y * s) * k, y + (ch.x * s + ch.y * c) * k, rot * 0.6 + 0.4);
     }
 
-    function updateRegimes() {
-        const g = depthCtx;
-        g.globalCompositeOperation = 'source-over';
-        g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
-        g.globalCompositeOperation = 'lighter';
-        for (const o of objs) {
-            const ox = o.x / CELL, oy = o.y / CELL, rc = radiusOf(o) / CELL;
-            if (rc < 7 || (o.view === EMPTY && !o.kids.length)) {   // small box or bare leaf: one dot
-                g.fillStyle = 'rgb(0,255,0)';
-                g.beginPath(); g.arc(ox, oy, o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7), 0, TAU); g.fill(); continue;
-            }
+    function dot(x, y, r) {
+        depthCtx.fillStyle = 'rgb(0,255,0)';
+        depthCtx.beginPath(); depthCtx.arc(x, y, r, 0, TAU); depthCtx.fill();
+    }
+
+    // paint one free object's membranes; scale < 1 shrinks a vanishing one
+    function paintObj(o, scale) {
+        const g = depthCtx, ox = o.x / CELL, oy = o.y / CELL, rc = radiusOf(o) / CELL * scale;
+        if (rc < 0.5) return;
+        if (rc < 7 || (o.view === EMPTY && !o.kids.length)) {      // small box or bare leaf: one dot
+            dot(ox, oy, (o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7)) * scale);
+        } else {
             g.fillStyle = 'rgb(32,0,0)';
             g.beginPath(); g.arc(ox, oy, rc, 0, TAU); g.fill();
             for (const k of o.kids) {
-                if (k.dying) continue;
+                if (k.dying || k.tw) continue;
                 const w = toWorld(o, k.x, k.y);
                 paintShape(k.id, w.x / CELL, w.y / CELL, k.rot);
             }
         }
+        // children in transit keep their own patch, so the pattern travels with them
+        for (const k of o.kids) {
+            if (k.dying || !k.tw) continue;
+            const w = toWorld(o, k.x, k.y), kr = k.id === EMPTY ? 0 : layout(k.id).R * UNIT / CELL;
+            if (kr < 7) dot(w.x / CELL, w.y / CELL, Math.max(3.4, kr * 0.7));
+            else { g.fillStyle = 'rgb(32,0,0)'; paintShape(k.id, w.x / CELL, w.y / CELL, k.rot); }
+        }
+    }
+
+    function updateRegimes(snap) {
+        const g = depthCtx;
+        g.globalCompositeOperation = 'source-over';
+        g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
+        g.globalCompositeOperation = 'lighter';
+        for (const o of objs) paintObj(o, 1);
+        const now = millis();
+        ghosts = ghosts.filter(gh => {                    // removed objects shrink away instead of vanishing
+            const t = (now - gh.t0) / 1400;
+            if (t >= 1) return false;
+            paintObj(gh.o, 1 - t * t);
+            return true;
+        });
         const d = g.getImageData(0, 0, N, N).data;
-        ring = [];
         for (let i = 0, p = 0; i < N * N; i++, p += 4) {
             const lev = Math.round(d[p] / 32);
-            const r = d[p + 1] > 0 ? SPOT : lev === 0 ? DEAD : params.texture ? REG[Math.min(4, lev)] : PURE;
-            Fm[i] = r[0]; Km[i] = r[1];
+            const r = d[p + 1] > 0 && lev === 0 ? SPOT : lev === 0 ? DEAD : params.texture ? REG[Math.min(4, lev)] : PURE;
+            FmT[i] = r[0]; KmT[i] = r[1];
+        }
+        // cells ease toward their new regime, so patterns retreat and re-form gradually
+        const a = snap ? 1 : 0.06;
+        for (let i = 0; i < N * N; i++) { Fm[i] += (FmT[i] - Fm[i]) * a; Km[i] += (KmT[i] - Km[i]) * a; }
+    }
+
+    // a travelling child carries a little ink
+    function carryInk() {
+        for (const o of objs) for (const k of o.kids) {
+            if (!k.tw || k.dying) continue;
+            const w = toWorld(o, k.x, k.y);
+            seed(w.x / CELL, w.y / CELL, 2.2, 0.45);
         }
     }
 
@@ -807,7 +842,7 @@
             objs.push(newObj(f, random(MARGIN + 60, W - MARGIN - 60), random(MARGIN + 60, W - MARGIN - 60)));
         simT = 0; halted = false; hazard = -Math.log(1 - rng()); eventTimes = []; history = []; nextSample = 0;
         initField();
-        for (let i = 0; i < 4; i++) { updateRegimes(); stepField(40); }
+        for (let i = 0; i < 4; i++) { updateRegimes(true); stepField(40); }
         paused = false; document.getElementById('pause-btn').textContent = 'Pause';
     }
 
@@ -854,10 +889,10 @@
             while (simT >= nextSample) { sampleHistory(); nextSample += 0.5; }
             zoom();
             physics();
-            ghosts = [];
-            updateRegimes();
+            updateRegimes(false);
+            if (frameCount % 2 === 0) carryInk();
             stepField(params.steps);
-            if (frameCount % 20 === 0) tendSeeds();
+            if (frameCount % 8 === 0) tendSeeds();
         }
         render();
         if (frameCount % 10 === 0) caption();
