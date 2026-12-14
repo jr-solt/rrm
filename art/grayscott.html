@@ -725,6 +725,19 @@
                 paintShape(k.id, w.x / CELL, w.y / CELL, k.rot);
             }
         }
+        // a child in transit keeps a live patch of its own wherever it is
+        for (const k of o.kids) {
+            if (k.dying || !k.tw) continue;
+            const w = toWorld(o, k.x, k.y), x = w.x / CELL, y = w.y / CELL, R = footR(k.id);
+            g.fillStyle = 'rgb(0,0,255)'; g.beginPath(); g.arc(x, y, R + 1, 0, TAU); g.fill();
+            if (R < 7) dot(x, y, R);
+            else { g.fillStyle = 'rgb(32,0,0)'; paintShape(k.id, x, y, k.rot); }
+        }
+    }
+
+    function footR(id) {
+        const kr = id === EMPTY ? 0 : layout(id).R * UNIT / CELL;
+        return kr < 7 ? Math.max(3.4, kr * 0.7) : kr;
     }
 
     function updateRegimes(snap) {
@@ -748,24 +761,56 @@
         }
         // cells ease toward their new regime, so patterns retreat and re-form gradually
         const a = snap ? 1 : 0.06;
-        for (let i = 0; i < N * N; i++) { Fm[i] += (FmT[i] - Fm[i]) * a; Km[i] += (KmT[i] - Km[i]) * a; }
+        for (let i = 0, p = 2; i < N * N; i++, p += 4) {
+            const ai = d[p] > 0 ? 1 : a;             // under a moving child: no lag, or its ink would die
+            Fm[i] += (FmT[i] - Fm[i]) * ai; Km[i] += (KmT[i] - Km[i]) * ai;
+        }
     }
 
-    // a child in transit is one solid ink blob, drawn at its exact position every frame;
-    // it fades in as it leaves, fades out as it lands, and hands its ink to the field there
-    function blobs() {
-        const out = [], now = millis();
+    // A child in transit takes its own patch of the field with it: each frame the cells
+    // under it are shifted by its motion (bilinear), so its pattern slides and keeps reacting.
+    // Cells it leaves clear only in empty space; inside a box they heal on their own.
+    function advect() {
         for (const o of objs) for (const k of o.kids) {
             if (!k.tw || k.dying) continue;
-            const raw = Math.min(1, (now - k.tw.t0) / k.tw.dur);
-            const w = toWorld(o, k.x, k.y);
-            const kr = k.id === EMPTY ? 0 : layout(k.id).R * UNIT / CELL;
-            const r = Math.max(3, Math.min(kr * 0.6, 14));
-            if (raw > 0.8 && !k.tw.seeded) { k.tw.seeded = true; seed(w.x / CELL, w.y / CELL, r * 0.8, 0.7); }
-            const a = Math.min(1, raw / 0.12, (1 - raw) / 0.18);
-            out.push({ x: w.x / W * OUT, y: w.y / W * OUT, r: r * SCALE, a: Math.max(0, a) });
+            const w = toWorld(o, k.x, k.y), px = w.x / CELL, py = w.y / CELL, R = footR(k.id) + 1;
+            if (!k.tw.lp) {                       // departure: make sure there is ink to carry
+                if (meanV(px, py, R) < 0.04) seed(px, py, Math.min(R, 3), 0.7);
+                k.tw.lp = { x: px, y: py }; continue;
+            }
+            shift(k.tw.lp.x, k.tw.lp.y, px, py, R);
+            k.tw.lp = { x: px, y: py };
         }
-        return out;
+    }
+
+    function meanV(cx, cy, r) {
+        let s = 0, n = 0;
+        for (let y = Math.max(1, cy - r | 0); y <= Math.min(N - 2, cy + r | 0); y++)
+            for (let x = Math.max(1, cx - r | 0); x <= Math.min(N - 2, cx + r | 0); x++) { s += V[y * N + x]; n++; }
+        return n ? s / n : 0;
+    }
+
+    function shift(ox, oy, nx, ny, R) {
+        const dx = nx - ox, dy = ny - oy;
+        if (Math.abs(dx) + Math.abs(dy) < 1e-4) return;
+        const x0 = Math.max(1, Math.floor(Math.min(ox, nx) - R - 2)), x1 = Math.min(N - 2, Math.ceil(Math.max(ox, nx) + R + 2));
+        const y0 = Math.max(1, Math.floor(Math.min(oy, ny) - R - 2)), y1 = Math.min(N - 2, Math.ceil(Math.max(oy, ny) + R + 2));
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        if (!(w > 0 && h > 0)) return;
+        const tu = new Float32Array(w * h), tv = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y + y0) * N + x + x0; tu[y * w + x] = U[i]; tv[y * w + x] = V[i]; }
+        const R2 = R * R;
+        const at = (A, bg, x, y) => {             // bilinear read of the old patch; outside it, bare medium
+            if ((x - ox) ** 2 + (y - oy) ** 2 > R2) return bg;
+            const gx = x - x0, gy = y - y0, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+            const g = (xx, yy) => (xx < 0 || yy < 0 || xx >= w || yy >= h) ? bg : A[yy * w + xx];
+            return (g(ix, iy) * (1 - fx) + g(ix + 1, iy) * fx) * (1 - fy) + (g(ix, iy + 1) * (1 - fx) + g(ix + 1, iy + 1) * fx) * fy;
+        };
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+            const i = y * N + x;
+            if ((x - nx) ** 2 + (y - ny) ** 2 <= R2) { U[i] = at(tu, 1, x - dx, y - dy); V[i] = at(tv, 0, x - dx, y - dy); }
+            else if ((x - ox) ** 2 + (y - oy) ** 2 <= R2 && KmT[i] === DEAD[1]) { U[i] = 1; V[i] = 0; }
+        }
     }
 
     function stepField(n) {
@@ -812,17 +857,6 @@
                 let c = inv ? 12 + 238 * t : 250 - 236 * t;
                 c = c | 0;
                 out32[p] = 0xff000000 | (c << 16) | (c << 8) | c;
-            }
-        }
-        const ink = inv ? 250 : 14;
-        for (const b of blobs()) {
-            const x0 = Math.max(0, b.x - b.r - 2 | 0), x1 = Math.min(OUT - 1, b.x + b.r + 2 | 0);
-            const y0 = Math.max(0, b.y - b.r - 2 | 0), y1 = Math.min(OUT - 1, b.y + b.r + 2 | 0);
-            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-                const cov = Math.min(1, Math.max(0, b.r + 0.75 - Math.hypot(x + 0.5 - b.x, y + 0.5 - b.y))) * b.a;
-                if (cov <= 0) continue;
-                const q = y * OUT + x, c = out32[q] & 255, m = (c + (ink - c) * cov) | 0;
-                out32[q] = 0xff000000 | (m << 16) | (m << 8) | m;
             }
         }
         drawingContext.putImageData(outImg, 0, 0);
@@ -902,6 +936,7 @@
             zoom();
             physics();
             updateRegimes(false);
+            advect();
             stepField(params.steps);
             if (frameCount % 8 === 0) tendSeeds();
         }
