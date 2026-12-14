@@ -765,11 +765,10 @@
             o.x = toPx(o.sx); o.y = toPx(o.sy); o.grow = 0;   // drawn: condenses where it lands
             objs.push(o); return;
         }
-        if (c.type === 'in') {
-            const e = rng() * 4 | 0, q = MARGIN + 30 + rng() * (W - 2 * MARGIN - 60), m = MARGIN + 20;
-            const [x, y] = [[q, m], [W - m, q], [q, W - m], [m, q]][e];
-            const o = newObj(pickOne(food), x, y, (W / 2 - x) * 0.004, (W / 2 - y) * 0.004);
-            o.trail = 1; o.tcol = COL.inflow; o.fade = 0;
+        if (c.type === 'in') {          // food drops in at a random spot and condenses there
+            const m = MARGIN + 40, x = m + rng() * (W - 2 * m), y = m + rng() * (W - 2 * m);
+            const o = newObj(pickOne(food), x, y);
+            o.grow = 0;
             objs.push(o); return;
         }
         if (c.type === 'out') {
