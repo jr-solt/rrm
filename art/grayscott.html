@@ -169,6 +169,14 @@
                     <div class="hint">Well-mixed only. Boxes that share a child shape, or hold a copy of each other, drift together; unrelated ones keep apart. At 0, position means nothing.</div>
                 </div>
                 <div class="control-group">
+                    <label for="visc">Viscosity</label>
+                    <div class="slider-container">
+                        <input type="range" id="visc" min="0" max="1" step="0.05" value="0.6" oninput="updateParam('visc', this.value)">
+                        <span class="value-display" id="visc-value">0.6</span>
+                    </div>
+                    <div class="hint">The field is a fluid: moving boxes drag it, it flows around them and carries the pattern. Thicker: wider, calmer wakes and slower drift.</div>
+                </div>
+                <div class="control-group">
                     <label for="steps">Pattern speed</label>
                     <div class="slider-container">
                         <input type="range" id="steps" min="2" max="24" step="1" value="12" oninput="updateParam('steps', this.value)">
@@ -265,6 +273,7 @@
         steps: 12,
         pull: 0.8,
         spatial: true,
+        visc: 0.6,
         box: 36
     };
     const defaultParams = { ...params };
@@ -936,53 +945,99 @@
         }
     }
 
-    // A child in transit takes its own patch of the field with it: each frame the cells
-    // under it are shifted by its motion, so its pattern slides and keeps reacting.
-    // Cells it leaves clear only in empty space; inside a box they heal on their own.
-    function advect() {
-        for (const o of objs) for (const k of o.kids) {
-            if (!k.tw || k.dying) continue;
-            const w = toWorld(o, k.x, k.y), px = w.x / CELL, py = w.y / CELL, R = footR(k.id) + 1;
-            if (!k.tw.lp) {                       // departure: make sure there is ink to carry
-                if (meanV(px, py, R) < 0.04) seed(px, py, Math.min(R, 3), 0.7);
-                k.tw.lp = { x: px, y: py }; continue;
+    // ═══════════════════════════════════════════════════════════════════════
+    // FLOW: the field lives in a viscous, incompressible fluid (Stable Fluids, on a
+    // grid of FN² cells, FS field cells each). Bodies drag the fluid under them, it
+    // flows around them, and it carries U and V: ink is pushed and swirled, never pasted.
+    // Velocities are in field cells per frame; walls are no-slip.
+    // ═══════════════════════════════════════════════════════════════════════
+    const FN = 100, FS = N / FN;
+    let fu, fv, fu2, fv2, fp, fdv;
+    function initFlow() {
+        const n = FN * FN;
+        fu = new Float32Array(n); fv = new Float32Array(n); fu2 = new Float32Array(n); fv2 = new Float32Array(n);
+        fp = new Float32Array(n); fdv = new Float32Array(n);
+    }
+
+    // a moving disc (field cells) imposes its velocity on the fluid under it, softly at the rim
+    function stampDisc(cx, cy, R, vx, vy, s) {
+        const sp = Math.hypot(vx, vy);
+        if (sp < 1e-4) return;
+        if (sp > 3) { vx *= 3 / sp; vy *= 3 / sp; }
+        const fx = cx / FS, fy = cy / FS, fr = Math.max(1.5, R / FS), r2 = fr * fr;
+        for (let y = Math.max(1, fy - fr | 0); y <= Math.min(FN - 2, fy + fr + 1 | 0); y++)
+            for (let x = Math.max(1, fx - fr | 0); x <= Math.min(FN - 2, fx + fr + 1 | 0); x++) {
+                const d2 = (x - fx) ** 2 + (y - fy) ** 2;
+                if (d2 >= r2) continue;
+                const w = (1 - d2 / r2) ** 2 * s, i = y * FN + x;
+                fu[i] += (vx - fu[i]) * w; fv[i] += (vy - fv[i]) * w;
             }
-            // whole-cell steps: an exact copy, so the pattern never smears
-            const sx = Math.round(px - k.tw.lp.x), sy = Math.round(py - k.tw.lp.y);
-            if (!sx && !sy) continue;
-            shift(k.tw.lp.x, k.tw.lp.y, k.tw.lp.x + sx, k.tw.lp.y + sy, R);
-            k.tw.lp = { x: k.tw.lp.x + sx, y: k.tw.lp.y + sy };
+    }
+
+    function stampFlow() {
+        for (const o of objs) {
+            if (o.lx !== undefined) stampDisc(o.x / CELL, o.y / CELL, radiusOf(o) / CELL, (o.x - o.lx) / CELL, (o.y - o.ly) / CELL, 0.5);
+            o.lx = o.x; o.ly = o.y;
+            for (const k of o.kids) {                 // a child in transit swims through the medium
+                if (!k.tw || k.dying) { k.lw = null; continue; }
+                const w = toWorld(o, k.x, k.y);
+                if (k.lw) stampDisc(w.x / CELL, w.y / CELL, footR(k.id) + 1.5, (w.x - k.lw.x) / CELL, (w.y - k.lw.y) / CELL, 0.85);
+                k.lw = w;
+            }
         }
     }
 
-    function meanV(cx, cy, r) {
-        let s = 0, n = 0;
-        for (let y = Math.max(1, cy - r | 0); y <= Math.min(N - 2, cy + r | 0); y++)
-            for (let x = Math.max(1, cx - r | 0); x <= Math.min(N - 2, cx + r | 0); x++) { s += V[y * N + x]; n++; }
-        return n ? s / n : 0;
+    // bilinear sample of a grid of side n at (x, y), clamped inside
+    function samp(A, n, x, y) {
+        x = x < 0 ? 0 : x > n - 1.001 ? n - 1.001 : x; y = y < 0 ? 0 : y > n - 1.001 ? n - 1.001 : y;
+        const ix = x | 0, iy = y | 0, tx = x - ix, ty = y - iy, i = iy * n + ix;
+        return (A[i] * (1 - tx) + A[i + 1] * tx) * (1 - ty) + (A[i + n] * (1 - tx) + A[i + n + 1] * tx) * ty;
     }
 
-    function shift(ox, oy, nx, ny, R) {
-        const dx = nx - ox, dy = ny - oy;
-        if (Math.abs(dx) + Math.abs(dy) < 1e-4) return;
-        const x0 = Math.max(1, Math.floor(Math.min(ox, nx) - R - 2)), x1 = Math.min(N - 2, Math.ceil(Math.max(ox, nx) + R + 2));
-        const y0 = Math.max(1, Math.floor(Math.min(oy, ny) - R - 2)), y1 = Math.min(N - 2, Math.ceil(Math.max(oy, ny) + R + 2));
-        const w = x1 - x0 + 1, h = y1 - y0 + 1;
-        if (!(w > 0 && h > 0)) return;
-        const tu = new Float32Array(w * h), tv = new Float32Array(w * h);
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y + y0) * N + x + x0; tu[y * w + x] = U[i]; tv[y * w + x] = V[i]; }
-        const R2 = R * R;
-        const at = (A, bg, x, y) => {             // bilinear read of the old patch; outside it, bare medium
-            if ((x - ox) ** 2 + (y - oy) ** 2 > R2) return bg;
-            const gx = x - x0, gy = y - y0, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
-            const g = (xx, yy) => (xx < 0 || yy < 0 || xx >= w || yy >= h) ? bg : A[yy * w + xx];
-            return (g(ix, iy) * (1 - fx) + g(ix + 1, iy) * fx) * (1 - fy) + (g(ix, iy + 1) * (1 - fx) + g(ix + 1, iy + 1) * fx) * fy;
-        };
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-            const i = y * N + x;
-            if ((x - nx) ** 2 + (y - ny) ** 2 <= R2) { U[i] = at(tu, 1, x - dx, y - dy); V[i] = at(tv, 0, x - dx, y - dy); }
-            else if ((x - ox) ** 2 + (y - oy) ** 2 <= R2 && KmT[i] === DEAD[1]) { U[i] = 1; V[i] = 0; }
+    function stepFlow() {
+        stampFlow();
+        const n = FN, visc = params.visc;
+        // viscosity: momentum diffuses, so a moving body drags a wide, smooth wake
+        const nu = 0.05 + 0.19 * visc;
+        for (let it = 0; it < 2; it++) {
+            for (let y = 1; y < n - 1; y++) for (let x = 1, i = y * n + 1; x < n - 1; x++, i++) {
+                fu2[i] = fu[i] + nu * (fu[i - 1] + fu[i + 1] + fu[i - n] + fu[i + n] - 4 * fu[i]);
+                fv2[i] = fv[i] + nu * (fv[i - 1] + fv[i + 1] + fv[i - n] + fv[i + n] - 4 * fv[i]);
+            }
+            let t = fu; fu = fu2; fu2 = t; t = fv; fv = fv2; fv2 = t;
         }
+        // incompressible: remove divergence, so fluid pushed ahead flows round to fill behind
+        for (let y = 1; y < n - 1; y++) for (let x = 1, i = y * n + 1; x < n - 1; x++, i++)
+            fdv[i] = 0.5 * (fu[i + 1] - fu[i - 1] + fv[i + n] - fv[i - n]);
+        for (let it = 0; it < 10; it++)          // Gauss-Seidel with over-relaxation, warm-started
+            for (let y = 1; y < n - 1; y++) for (let x = 1, i = y * n + 1; x < n - 1; x++, i++)
+                fp[i] += 1.7 * ((fp[i - 1] + fp[i + 1] + fp[i - n] + fp[i + n] - fdv[i]) * 0.25 - fp[i]);
+        for (let y = 1; y < n - 1; y++) for (let x = 1, i = y * n + 1; x < n - 1; x++, i++) {
+            fu[i] -= 0.5 * (fp[i + 1] - fp[i - 1]); fv[i] -= 0.5 * (fp[i + n] - fp[i - n]);
+        }
+        // self-advection and drag: eddies drift and die away
+        const damp = 0.965 - 0.06 * visc;
+        for (let y = 1; y < n - 1; y++) for (let x = 1, i = y * n + 1; x < n - 1; x++, i++) {
+            const u = fu[i], v = fv[i];
+            if (Math.abs(u) + Math.abs(v) < 1e-5) { fu2[i] = 0; fv2[i] = 0; continue; }
+            const sx = x - u / FS, sy = y - v / FS;
+            fu2[i] = samp(fu, n, sx, sy) * damp; fv2[i] = samp(fv, n, sx, sy) * damp;
+        }
+        let t = fu; fu = fu2; fu2 = t; t = fv; fv = fv2; fv2 = t;
+        advectField();
+    }
+
+    // carry U and V along the flow (semi-Lagrangian: each cell reads from upstream)
+    function advectField() {
+        for (let y = 1; y < N - 1; y++) {
+            const gy = y / FS;
+            for (let x = 1, i = y * N + 1; x < N - 1; x++, i++) {
+                const gx = x / FS, ux = samp(fu, FN, gx, gy), uy = samp(fv, FN, gx, gy);
+                if (Math.abs(ux) + Math.abs(uy) < 0.003) { U2[i] = U[i]; V2[i] = V[i]; continue; }
+                U2[i] = samp(U, N, x - ux, y - uy); V2[i] = samp(V, N, x - ux, y - uy);
+            }
+        }
+        let t = U; U = U2; U2 = t; t = V; V = V2; V2 = t;
     }
 
     function stepField(n) {
@@ -1068,7 +1123,7 @@
         document.getElementById('pull-group').style.opacity = params.spatial ? 0.4 : 1;
         document.getElementById('box-group').style.opacity = params.spatial ? 1 : 0.4;
         simT = 0; halted = false; hazard = -Math.log(1 - rng()); eventTimes = []; history = []; nextSample = 0;
-        initField();
+        initField(); initFlow();
         for (let i = 0; i < 4; i++) { updateRegimes(true); stepField(40); }
         paused = false; document.getElementById('pause-btn').textContent = 'Pause';
     }
@@ -1098,11 +1153,13 @@
         return v;
     }
 
-    // spatial: the drawing follows the simulation's bodies, eased so Brownian steps read as drift
+    // spatial: the drawing follows the simulation's bodies through a viscous medium: a
+    // critically damped spring, so Brownian steps read as slow drift with no overshoot
     function follow() {
         for (const o of objs) {
-            const e = o.ease || 0.12;
-            o.x += (toPx(o.sx) - o.x) * e; o.y += (toPx(o.sy) - o.y) * e;
+            const kk = 0.03 * (1 - 0.75 * params.visc) * (o.ease ? o.ease / 0.12 : 1), c = 2 * Math.sqrt(kk);
+            o.vx += (toPx(o.sx) - o.x) * kk - o.vx * c; o.vy += (toPx(o.sy) - o.y) * kk - o.vy * c;
+            o.x += o.vx; o.y += o.vy;
             if (o.ease) o.ease = o.ease < 0.12 ? o.ease * 1.03 : 0;
             turn(o);
             o.rot += o.spin * 0.5;
@@ -1174,7 +1231,7 @@
             zoom();
             physics();
             updateRegimes(false);
-            advect();
+            stepFlow();
             stepField(params.steps);
             if (frameCount % 8 === 0) tendSeeds();
         }
@@ -1218,7 +1275,7 @@
     // ═══════════════════════════════════════════════════════════════════════
     // UI HANDLERS
     // ═══════════════════════════════════════════════════════════════════════
-    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull', 'box'];
+    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull', 'box', 'visc'];
     function fmt(name, v) {
         if (name === 'engulfLog') return Math.pow(10, v).toFixed(2);
         if (name === 'speed') return (+v).toFixed(1);
