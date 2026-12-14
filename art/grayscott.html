@@ -142,17 +142,31 @@
             </div>
 
             <div class="control-section">
+                <h3>Space</h3>
+                <label class="toggle"><input type="checkbox" id="spatial" checked onchange="updateParam('spatial', this.checked); initializeSystem()"> Spatial: partners must touch</label>
+                <div class="hint" style="margin:2px 0 12px 28px">Each box is a disc that diffuses (smaller is faster) and never overlaps another. Transport and engulf fire only between discs whose gap is within reach, so every pair reaction happens between neighbours. Off: well-mixed, any two boxes may react and position is only a drawing.</div>
+                <div class="control-group" id="box-group">
+                    <label for="box">Room</label>
+                    <div class="slider-container">
+                        <input type="range" id="box" min="20" max="60" step="1" value="36" oninput="updateParam('box', this.value)">
+                        <span class="value-display" id="box-value">36</span>
+                    </div>
+                    <div class="hint">Side of the square in body units. More room, fewer encounters: it plays the part engulf k plays when well-mixed.</div>
+                </div>
+            </div>
+
+            <div class="control-section">
                 <h3>Look</h3>
                 <label class="toggle"><input type="checkbox" id="texture" checked onchange="updateParam('texture', this.checked)"> Texture by nesting depth</label>
                 <div class="hint" style="margin:2px 0 12px 28px">Off: every box is one plain cluster, and only connectivity carries meaning.</div>
                 <label class="toggle"><input type="checkbox" id="invert" onchange="updateParam('invert', this.checked)"> White on black</label>
-                <div class="control-group" style="margin-top:14px">
+                <div class="control-group" style="margin-top:14px" id="pull-group">
                     <label for="pull">Relation pull</label>
                     <div class="slider-container">
                         <input type="range" id="pull" min="0" max="1" step="0.05" value="0.8" oninput="updateParam('pull', this.value)">
                         <span class="value-display" id="pull-value">0.8</span>
                     </div>
-                    <div class="hint">Boxes that share a child shape, or hold a copy of each other, drift together; unrelated ones keep apart. At 0, position means nothing.</div>
+                    <div class="hint">Well-mixed only. Boxes that share a child shape, or hold a copy of each other, drift together; unrelated ones keep apart. At 0, position means nothing.</div>
                 </div>
                 <div class="control-group">
                     <label for="steps">Pattern speed</label>
@@ -207,7 +221,7 @@
                 <ul class="legend">
                     <li><i style="background:#141413"></i><span><b>One cluster, one box.</b> Each connected patch is a free object; small boxes and bare leaves are lone dots.</span></li>
                     <li><i style="background:#141413"></i><span><b>Texture is depth.</b> Ink darkens with nesting: one membrane deep grows thin maze, two coral, three labyrinth, four or more solid with pores.</span></li>
-                    <li><i style="background:#141413"></i><span><b>Near means related.</b> Boxes sit close in proportion to the child shapes they share, the relation every local move needs; unrelated families form separate colonies.</span></li>
+                    <li><i style="background:#141413"></i><span><b>Near means partners.</b> Spatial: two boxes can react only when they touch, so whatever fuses or trades was a neighbour. Well-mixed: boxes are pulled close in proportion to the child shapes they share.</span></li>
                     <li><i style="background:#141413"></i><span><b>Fusion is engulf.</b> A guest drifts into a host and the two patterns knit together.</span></li>
                     <li><i style="background:#141413"></i><span><b>Pinching off is unwrap or bud.</b> A lobe separates and keeps growing on its own.</span></li>
                 </ul>
@@ -249,7 +263,9 @@
         texture: true,
         invert: false,
         steps: 12,
-        pull: 0.8
+        pull: 0.8,
+        spatial: true,
+        box: 36
     };
     const defaultParams = { ...params };
     const engulfK = () => Math.pow(10, params.engulfLog);
@@ -257,6 +273,10 @@
     const W = 1200, MARGIN = 46;     // world is a plain square
     let UNIT = 20;                   // px per leaf radius; eases so matter fills the square
     const PAD = 0.42;
+    // SPACE: body radius = RU * drawn radius + SKIN, in body units; a pair may react when the
+    // gap between bodies is <= REACH. Motion: Brownian, D = DIFF / r, one step every DT of sim time.
+    const RU = 0.5, SKIN = 0.45, REACH = 0.5, DIFF = 0.3, DT = 0.05, RELAX = 4;
+    const ppu = () => (W - 2 * MARGIN) / params.box;     // px per body unit
     const COL = { transport: 0, bud: 0, unwrap: 0, engulf: 0, inflow: 0, outflow: 0 };
     const heightColor = () => [0, 0, 0];
     const brush = () => {};
@@ -437,6 +457,7 @@
     // ═══════════════════════════════════════════════════════════════════════
     // WORLD: one compartment of individual objects, Gillespie timing
     // ═══════════════════════════════════════════════════════════════════════
+    let lastGaps = [];
     let objs, ghosts, food, simT, paused, halted, eventTimes, history, nextSample, uidN;
 
     // Each free object owns its contents as animated kids in its local frame, so a child
@@ -551,6 +572,71 @@
         ];
     }
 
+    // ── space ──────────────────────────────────────────────────────────────
+    const bodyR = id => RU * layout(id).R + SKIN;
+    function gauss() { let u = 0; while (u === 0) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * rng()); }
+    function clampB(o) {
+        const r = bodyR(o.sim), B = params.box, lo = Math.min(r, B / 2), hi = Math.max(B - r, B / 2);
+        o.sx = Math.min(Math.max(o.sx, lo), hi); o.sy = Math.min(Math.max(o.sy, lo), hi);
+    }
+    const gapB = (a, b) => Math.hypot(a.sx - b.sx, a.sy - b.sy) - bodyR(a.sim) - bodyR(b.sim);
+    function relaxB() {          // push overlapping bodies apart, each moving by the other's share of area
+        const n = objs.length;
+        for (let it = 0; it < RELAX; it++) {
+            let moved = false;
+            for (let i = 0; i < n; i++) {
+                const a = objs[i], ra = bodyR(a.sim);
+                for (let j = i + 1; j < n; j++) {
+                    const b = objs[j], rb = bodyR(b.sim);
+                    let dx = b.sx - a.sx, dy = b.sy - a.sy, d = Math.hypot(dx, dy);
+                    const over = ra + rb - d;
+                    if (over <= 0) continue;
+                    if (d < 1e-9) { const g = rng() * TAU; dx = Math.cos(g); dy = Math.sin(g); d = 1; }
+                    const wa = rb * rb / (ra * ra + rb * rb);
+                    a.sx -= dx / d * over * wa; a.sy -= dy / d * over * wa;
+                    b.sx += dx / d * over * (1 - wa); b.sy += dy / d * over * (1 - wa);
+                    moved = true;
+                }
+            }
+            for (const o of objs) clampB(o);
+            if (!moved) break;
+        }
+    }
+    function moveB() {
+        const B = params.box;
+        for (const o of objs) {
+            const r = bodyR(o.sim), sd = Math.sqrt(2 * DIFF / r * DT);
+            o.sx += gauss() * sd; o.sy += gauss() * sd;
+            if (o.sx < r) o.sx = 2 * r - o.sx; else if (o.sx > B - r) o.sx = 2 * (B - r) - o.sx;
+            if (o.sy < r) o.sy = 2 * r - o.sy; else if (o.sy > B - r) o.sy = 2 * (B - r) - o.sy;
+        }
+        relaxB();
+    }
+    function placeRandomB(o) {
+        const r = bodyR(o.sim), B = params.box;
+        o.sx = r + rng() * Math.max(0, B - 2 * r); o.sy = r + rng() * Math.max(0, B - 2 * r);
+        clampB(o);
+    }
+    const toPx = v => MARGIN + v * ppu();
+
+    function spatialChannels() {
+        const ch = []; let total = 0;
+        const kE = engulfK(), n = objs.length;
+        for (const o of objs) {
+            const u = unaryMoves(o.sim), r = u.Bs + u.Us;
+            if (r > 0) { ch.push({ type: 'u', a: o.sim, o, r }); total += r; }
+        }
+        for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+            const oa = objs[i], ob = objs[j];
+            if (gapB(oa, ob) > REACH) continue;
+            const pm = pairMoves(oa.sim, ob.sim), r = pm.Ts + kE * pm.Es;
+            if (r > 0) { ch.push({ type: 'p', a: oa.sim, b: ob.sim, oa, ob, r }); total += r; }
+        }
+        if (params.inflow > 0) { ch.push({ type: 'in', r: params.inflow }); total += params.inflow; }
+        if (params.outflow > 0 && n) { const r = params.outflow * n; ch.push({ type: 'out', r }); total += r; }
+        return { ch, total, groups: null };
+    }
+
     function totalChannels() {
         const groups = new Map();
         for (const o of objs) { let g = groups.get(o.sim); if (!g) groups.set(o.sim, g = []); g.push(o); }
@@ -581,8 +667,9 @@
 
     // Exact Gillespie across frame boundaries: carry the unused exponential hazard,
     // so the history depends on the seed only, not on the frame rate.
-    let hazard = 1;
+    let hazard = 1, nextMove = DT, moveN = 0;
     function stepSim(tTarget) {
+        if (params.spatial) return stepSpatial(tTarget);
         let n = 0;
         while (n < 60) {
             const { ch, total, groups } = totalChannels();
@@ -599,7 +686,39 @@
         }
     }
 
+    // Positions are frozen between motion steps; reactions fire over the contacts of that
+    // frozen state, then every body moves once. With the hazard carried, the history
+    // depends on the seed only, not on how frames chunk it.
+    function stepSpatial(tTarget) {
+        let n = 0;
+        while (n < 60) {
+            const { ch, total } = spatialChannels();
+            const tEnd = Math.min(nextMove, tTarget);
+            if (total > 0 && simT + hazard / total < tEnd) {
+                simT += hazard / total;
+                let x = rng() * total, c = ch[ch.length - 1];
+                for (const v of ch) { x -= v.r; if (x <= 0) { c = v; break; } }
+                fire(c, null);
+                hazard = -Math.log(1 - rng());
+                n++; halted = false;
+                continue;
+            }
+            hazard -= total * (tEnd - simT);
+            simT = tEnd;
+            halted = total <= 0 && !objs.length;
+            if (nextMove > tTarget) return;
+            moveN++; nextMove = (moveN + 1) * DT;
+            moveB();
+        }
+    }
+
     function fire(c, groups) {
+        if (c.type === 'in' && params.spatial) {
+            const o = newObj(pickOne(food), 0, 0);
+            placeRandomB(o);
+            o.x = toPx(o.sx); o.y = toPx(o.sy); o.grow = 0;   // drawn: condenses where it lands
+            objs.push(o); return;
+        }
         if (c.type === 'in') {
             const e = rng() * 4 | 0, q = MARGIN + 30 + rng() * (W - 2 * MARGIN - 60), m = MARGIN + 20;
             const [x, y] = [[q, m], [W - m, q], [q, W - m], [m, q]][e];
@@ -615,7 +734,7 @@
         }
         eventTimes.push(simT);
         if (c.type === 'u') {
-            const o = pickOne(groups.get(c.a));
+            const o = c.o || pickOne(groups.get(c.a));
             const u = unaryMoves(c.a);
             const isBud = rng() * (u.Bs + u.Us) < u.Bs;
             const mv = isBud ? pickW(u.B, u.Bs) : pickW(u.U, u.Us);
@@ -635,6 +754,10 @@
                 n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9, kw.rot);
                 n.ph = kw.ph; n.top = 0;
             }
+            if (params.spatial) {   // released touching the remainder, at a random angle
+                const g = rng() * TAU, d = bodyR(rest) + bodyR(released);
+                n.sx = o.sx + d * Math.cos(g); n.sy = o.sy + d * Math.sin(g); clampB(n);
+            }
             const col = isBud ? COL.bud : COL.unwrap;
             n.parent = o.uid; n.trail = 1; n.tcol = col;
             o.flash = 0.6; o.fcol = col;
@@ -642,10 +765,13 @@
             return;
         }
         // pair
-        const ga = groups.get(c.a), gb = groups.get(c.b);
-        const oa = pickOne(ga);
-        let ob;
-        if (c.a === c.b) { do { ob = pickOne(gb); } while (ob === oa); } else ob = pickOne(gb);
+        let oa = c.oa, ob = c.ob;
+        if (!oa) {
+            const ga = groups.get(c.a), gb = groups.get(c.b);
+            oa = pickOne(ga);
+            if (c.a === c.b) { do { ob = pickOne(gb); } while (ob === oa); } else ob = pickOne(gb);
+        }
+        if (params.spatial) { lastGaps.push(gapB(oa, ob)); if (lastGaps.length > 2000) lastGaps.shift(); }
         const pm = pairMoves(c.a, c.b), kE = engulfK();
         const isT = rng() * (pm.Ts + kE * pm.Es) < pm.Ts;
         if (isT) {
@@ -755,7 +881,10 @@
         g.globalCompositeOperation = 'source-over';
         g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
         g.globalCompositeOperation = 'lighter';
-        for (const o of objs) paintObj(o, 1);
+        for (const o of objs) {
+            if (o.grow !== undefined && o.grow < 1) o.grow = Math.min(1, o.grow + 0.02);
+            paintObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
+        }
         const now = millis();
         ghosts = ghosts.filter(gh => {                    // removed objects shrink away instead of vanishing
             const t = (now - gh.t0) / 1400;
@@ -899,6 +1028,15 @@
         objs = []; ghosts = []; uidN = 0;
         for (const f of food) for (let k = 0; k < 8; k++)
             objs.push(newObj(f, random(MARGIN + 60, W - MARGIN - 60), random(MARGIN + 60, W - MARGIN - 60)));
+        nextMove = DT; moveN = 0; lastGaps = [];
+        if (params.spatial) {
+            for (const o of objs) placeRandomB(o);
+            relaxB();
+            UNIT = RU * ppu();
+            for (const o of objs) { o.x = toPx(o.sx); o.y = toPx(o.sy); }
+        }
+        document.getElementById('pull-group').style.opacity = params.spatial ? 0.4 : 1;
+        document.getElementById('box-group').style.opacity = params.spatial ? 1 : 0.4;
         simT = 0; halted = false; hazard = -Math.log(1 - rng()); eventTimes = []; history = []; nextSample = 0;
         initField();
         for (let i = 0; i < 4; i++) { updateRegimes(true); stepField(40); }
@@ -906,6 +1044,7 @@
     }
 
     function zoom() {
+        if (params.spatial) { UNIT += (RU * ppu() - UNIT) * 0.05; return; }
         let area = 0;
         for (const o of objs) { const r = layout(o.view).R; area += r * r; }
         const target = Math.min(34, Math.max(10, Math.sqrt(0.26 * W * W / Math.PI / Math.max(area, 1))));
@@ -929,7 +1068,17 @@
         return v;
     }
 
+    // spatial: the drawing follows the simulation's bodies, eased so Brownian steps read as drift
+    function follow() {
+        for (const o of objs) {
+            o.x += (toPx(o.sx) - o.x) * 0.12; o.y += (toPx(o.sy) - o.y) * 0.12;
+            o.rot += o.spin * 0.5;
+            animate(o);
+        }
+    }
+
     function physics() {
+        if (params.spatial) return follow();
         const t = frameCount * 0.0016, n = objs.length, now = millis(), pull = params.pull;
         for (let i = 0; i < n; i++) {
             const o = objs[i], r = radiusOf(o);
@@ -994,7 +1143,8 @@
         const c = census();
         document.getElementById('cap-l').textContent =
             (params.kernelSet === 'local' ? 'local set' : 'free set') + ' · engulf k ' + engulfK().toFixed(2) +
-            (params.inflow > 0 || params.outflow > 0 ? ' · open flow' : ' · closed');
+            (params.inflow > 0 || params.outflow > 0 ? ' · open flow' : ' · closed') +
+            (params.spatial ? ' · spatial, room ' + params.box : ' · well-mixed');
         document.getElementById('cap-r').textContent =
             't ' + simT.toFixed(1) + ' · ' + c.objects + ' boxes · depth ' + c.depth + ' · ' + c.rate.toFixed(1) + ' firings/unit';
     }
@@ -1023,7 +1173,7 @@
     // ═══════════════════════════════════════════════════════════════════════
     // UI HANDLERS
     // ═══════════════════════════════════════════════════════════════════════
-    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull'];
+    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull', 'box'];
     function fmt(name, v) {
         if (name === 'engulfLog') return Math.pow(10, v).toFixed(2);
         if (name === 'speed') return (+v).toFixed(1);
@@ -1043,6 +1193,7 @@
         document.getElementById('kernelSet').value = params.kernelSet;
         document.getElementById('texture').checked = params.texture;
         document.getElementById('invert').checked = params.invert;
+        document.getElementById('spatial').checked = params.spatial;
     }
     function preset(name) {
         const P = {
