@@ -176,7 +176,7 @@
                         <span class="value-display" id="patScale-value">1</span>
                     </div>
                 </div>
-                <label class="toggle"><input type="checkbox" id="texture" checked onchange="updateParam('texture', this.checked)"> Texture by nesting depth</label>
+                <label class="toggle"><input type="checkbox" id="texture" checked onchange="updateParam('texture', this.checked)"> Texture by box height</label>
                 <div class="hint" style="margin:2px 0 12px 28px">Off: every box is one plain cluster, and only connectivity carries meaning.</div>
                 <label class="toggle"><input type="checkbox" id="invert" onchange="updateParam('invert', this.checked)"> White on black</label>
                 <div class="control-group" style="margin-top:14px" id="pull-group">
@@ -247,7 +247,7 @@
                 <h3>Reading it</h3>
                 <ul class="legend">
                     <li><i style="background:#141413"></i><span><b>One cluster, one box.</b> Each connected patch is a free object; small boxes and bare leaves are lone dots.</span></li>
-                    <li><i style="background:#141413"></i><span><b>Texture is depth.</b> Ink darkens with nesting: one membrane deep grows thin maze, two coral, three labyrinth, four or more solid with pores.</span></li>
+                    <li><i style="background:#141413"></i><span><b>Texture is height.</b> Each box wears the texture of its own height, the depth of nesting it contains: one level grows thin maze, two coral, three labyrinth, four or more solid with pores. A box keeps its look as it moves in and out of others.</span></li>
                     <li><i style="background:#141413"></i><span><b>Near means partners.</b> Spatial: two boxes can react only when they touch, so whatever fuses or trades was a neighbour. Well-mixed: boxes are pulled close in proportion to the child shapes they share.</span></li>
                     <li><i style="background:#141413"></i><span><b>Fusion is engulf.</b> The two meet at their centre of mass (mass is leaves): the lighter one, host or guest, travels most of the way, and the patterns knit together.</span></li>
                     <li><i style="background:#141413"></i><span><b>Pinching off is unwrap or bud.</b> A lobe separates and keeps growing on its own.</span></li>
@@ -548,7 +548,7 @@
         const l = toLocal(o, wx, wy), d = Math.hypot(l.x, l.y) * UNIT;
         o.kids.push({ id, x: l.x, y: l.y, rot, ph, top: top0, a: 1, si: null,
             tw: { fx: l.x, fy: l.y, wx: wx, wy: wy, t0: millis(), kind, top0, bend: random([-1, 1]) * random(0.15, 0.35),
-                  dur: (650 + Math.min(1100, d * 1.6)) / Math.sqrt(Math.max(1, params.speed)), lw: { x: wx, y: wy } } });
+                  dur: Math.max((650 + Math.min(1100, d * 1.6)) / Math.sqrt(Math.max(1, params.speed)), d / 0.24), lw: { x: wx, y: wy } } });
     }
 
     const ease = t => t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
@@ -589,7 +589,10 @@
                 tw.lw = w;
                 if (raw >= 1) { k.tw = null; o.flash = 1; o.fcol = col; }
             } else {
-                k.x += (sl.x - k.x) * 0.08; k.y += (sl.y - k.y) * 0.08; k.top *= 0.92;
+                let dx = (sl.x - k.x) * 0.08, dy = (sl.y - k.y) * 0.08;     // re-packing, at the medium's pace
+                const dl = Math.hypot(dx, dy) * UNIT, m = vmax();
+                if (dl > m) { dx *= m / dl; dy *= m / dl; }
+                k.x += dx; k.y += dy; k.top *= 0.92;
             }
         }
         o.kids = o.kids.filter(k => k.a > 0 || !k.dying);
@@ -793,7 +796,7 @@
             reach(o, ang, 0.34);
             let n;
             if (isBud) {   // a fresh membrane condenses around the child as it leaves
-                n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9);
+                n = newObj(released, kw.w.x, kw.w.y, Math.cos(ang) * 0.9, Math.sin(ang) * 0.9, kw.rot);
                 n.kids = [{ id: mv.c, x: 0, y: 0, rot: kw.rot, ph: kw.ph, top: 0, a: 1, si: 0, tw: null }];
                 n.visR = layout(mv.c).R; n.memA = 0; n.top = 0.15;
             } else {       // the child itself becomes free, its own membrane unchanged
@@ -808,7 +811,8 @@
                 n.sx = ax + ux * d * mp / (mp + mq); n.sy = ay + uy * d * mp / (mp + mq);
                 clampB(o); clampB(n);
             } else {
-                o.vx -= Math.cos(ang) * 0.9 * mq / mp; o.vy -= Math.sin(ang) * 0.9 * mq / mp;
+                o.vx -= Math.cos(ang) * 1.8 * mq / (mp + mq); o.vy -= Math.sin(ang) * 1.8 * mq / (mp + mq);
+                n.vx = Math.cos(ang) * 1.8 * mp / (mp + mq); n.vy = Math.sin(ang) * 1.8 * mp / (mp + mq);
             }
             const col = isBud ? COL.bud : COL.unwrap;
             n.parent = o.uid; n.trail = 1; n.tcol = col;
@@ -893,17 +897,22 @@
             }
     }
 
-    // rasterise membranes into a depth map: each membrane adds one level
-    function paintShape(id, x, y, rot) {
+    // Rasterise membranes into a texture map. Each membrane paints its region with the
+    // texture of its own height (1 maze ... 4+ solid with pores), inner over outer. Height
+    // is the box's own: a child keeps its look when it is released or engulfed, so moves
+    // in and out of a box don't make its texture flash. Blue marks a child in transit.
+    const lvOf = id => Math.max(1, Math.min(4, S.H[id]));
+    function paintShape(id, x, y, rot, b) {
         if (id === EMPTY) return;
         const L = layout(id);
+        depthCtx.fillStyle = `rgb(${32 * lvOf(id)},0,${b})`;
         depthCtx.beginPath(); depthCtx.arc(x, y, L.R * UNIT / CELL, 0, TAU); depthCtx.fill();
         const c = Math.cos(rot), s = Math.sin(rot), k = UNIT / CELL;
-        for (const ch of L.ch) paintShape(ch.id, x + (ch.x * c - ch.y * s) * k, y + (ch.x * s + ch.y * c) * k, rot * 0.6 + 0.4);
+        for (const ch of L.ch) paintShape(ch.id, x + (ch.x * c - ch.y * s) * k, y + (ch.x * s + ch.y * c) * k, rot * 0.6 + 0.4, b);
     }
 
-    function dot(x, y, r) {
-        depthCtx.fillStyle = 'rgb(0,255,0)';
+    function dot(x, y, r, b = 0) {
+        depthCtx.fillStyle = `rgb(0,255,${b})`;
         depthCtx.beginPath(); depthCtx.arc(x, y, r, 0, TAU); depthCtx.fill();
     }
 
@@ -914,12 +923,12 @@
         if (rc < 7 || (o.view === EMPTY && !o.kids.length)) {      // small box or bare leaf: one dot
             dot(ox, oy, (o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7)) * scale);
         } else {
-            g.fillStyle = 'rgb(32,0,0)';
+            g.fillStyle = `rgb(${32 * lvOf(o.view)},0,0)`;
             g.beginPath(); g.arc(ox, oy, rc, 0, TAU); g.fill();
             for (const k of o.kids) {
                 if (k.dying || k.tw) continue;
                 const w = toWorld(o, k.x, k.y);
-                paintShape(k.id, w.x / CELL, w.y / CELL, k.rot);
+                paintShape(k.id, w.x / CELL, w.y / CELL, k.rot, 0);
             }
         }
         // a child in transit keeps a live patch of its own wherever it is
@@ -927,8 +936,8 @@
             if (k.dying || !k.tw) continue;
             const w = toWorld(o, k.x, k.y), x = w.x / CELL, y = w.y / CELL, R = footR(k.id);
             g.fillStyle = 'rgb(0,0,255)'; g.beginPath(); g.arc(x, y, R + 1, 0, TAU); g.fill();
-            if (R < 7) dot(x, y, R);
-            else { g.fillStyle = 'rgb(32,0,0)'; paintShape(k.id, x, y, k.rot); }
+            if (R < 7) dot(x, y, R, 255);
+            else paintShape(k.id, x, y, k.rot, 255);
         }
     }
 
@@ -941,7 +950,6 @@
         const g = depthCtx;
         g.globalCompositeOperation = 'source-over';
         g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
-        g.globalCompositeOperation = 'lighter';
         for (const o of objs) {
             if (o.grow !== undefined && o.grow < 1) o.grow = Math.min(1, o.grow + 0.02);
             paintObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
@@ -958,7 +966,7 @@
         for (let i = 0, p = 0; i < N * N; i++, p += 4) {
             const lev = Math.round(d[p] / 32);
             const r = d[p + 1] > 0 && lev === 0 ? SPOT : lev === 0 ? DEAD : params.texture ? REG[Math.min(4, lev)] : PURE;
-            FmT[i] = r[0]; KmT[i] = r[1]; growMask[i] = 0;
+            FmT[i] = r[0]; KmT[i] = r[1]; growMask[i] = 0; src[i] = 0;
             // your image: inside a membrane, its dark parts grow ink and its light parts kill it,
             // so the reaction grows blobs in the image's forms (edges stay soft, as grown)
             if (td && lev > 0 && td[p + 3] > 0) {
@@ -966,12 +974,15 @@
                 const G = GROW;
                 FmT[i] = DEAD[0] + (G[0] - DEAD[0]) * t; KmT[i] = DEAD[1] + (G[1] - DEAD[1]) * t;
                 growMask[i] = t > 0.8 ? 1 : 0;
+                src[i] = 0.002 * t;      // a trickle of activator: nucleates ink where the form can hold it, stays invisible where not
             }
         }
-        // cells ease toward their new regime, so patterns retreat and re-form gradually
-        const a = snap ? 1 : 0.06;
+        // cells ease toward their new regime over about a second: children go in and out of
+        // big boxes many times a second, and a slower texture averages that out instead of
+        // flashing between depths; under moving children and dots it follows faster
+        const a = snap ? 1 : 0.02;
         for (let i = 0, p = 2; i < N * N; i++, p += 4) {
-            const ai = d[p] > 0 ? 1 : a;             // under a moving child: no lag, or its ink would die
+            const ai = snap ? 1 : d[p] > 0 || d[p - 1] > 0 ? 0.15 : a;
             Fm[i] += (FmT[i] - Fm[i]) * ai; Km[i] += (KmT[i] - Km[i]) * ai;
         }
     }
@@ -1081,7 +1092,7 @@
                     const lv = 0.2 * (V[i - 1] + V[i + 1] + V[i - N] + V[i + N]) + 0.05 * (V[i - N - 1] + V[i - N + 1] + V[i + N - 1] + V[i + N + 1]) - v;
                     const uvv = u * v * v, f = Fm[i];
                     U2[i] = u + lu - uvv + f * (1 - u);
-                    V2[i] = v + 0.5 * lv + uvv - (Km[i] + f) * v;
+                    V2[i] = v + 0.5 * lv + uvv - (Km[i] + f) * v + src[i];
                 }
             }
             let t = U; U = U2; U2 = t; t = V; V = V2; V2 = t;
@@ -1089,15 +1100,23 @@
     }
 
     // keep every object's patch alive: a box whose pattern died out gets a fresh seed
+    // A box whose ink died gets a seed; if that seed dies too, the next one waits twice as
+    // long, so a box its regime cannot sustain doesn't blink on and off.
     function tendSeeds() {
         for (const o of objs) {
+            if (params.look === 'image' && texPat && radiusOf(o) / CELL >= 7) continue;   // the image seeds its own forms
+            if (o.seedAt && frameCount < o.seedAt) continue;
             const cx = o.x / CELL | 0, cy = o.y / CELL | 0, r = Math.max(2, radiusOf(o) / CELL * 0.6 | 0);
             let sum = 0, n = 0;
             for (let y = cy - r; y <= cy + r; y += 2) for (let x = cx - r; x <= cx + r; x += 2) {
                 if (x < 1 || y < 1 || x > N - 2 || y > N - 2) continue;
                 sum += V[y * N + x]; n++;
             }
-            if (!n || sum / n < 0.03) seed(cx, cy, Math.max(2, r * 0.5), 0.5);
+            if (!n || sum / n < 0.03) {
+                seed(cx, cy, Math.max(2, r * 0.5), 0.5);
+                o.seedFails = (o.seedFails || 0) + 1;
+                o.seedAt = frameCount + 8 * 2 ** Math.min(6, o.seedFails);
+            } else o.seedFails = 0;
         }
     }
 
@@ -1106,7 +1125,7 @@
     // its own frame, finer with depth. The ink field V relaxes toward it where there are
     // boxes and fades elsewhere, and the fluid still carries it, so it flows and re-forms.
     // ═══════════════════════════════════════════════════════════════════════
-    let tile = null, texPat = null, texCv, texCtx, growMask = new Uint8Array(N * N);
+    let tile = null, texPat = null, texCv, texCtx, growMask = new Uint8Array(N * N), src = new Float32Array(N * N);
 
     function loadPattern(file) {
         const img = new Image(), url = URL.createObjectURL(file);
@@ -1144,17 +1163,17 @@
     }
 
     // fill a disc with the tile, in a frame turning with rot; deeper membranes wear it finer
-    function texDisc(x, y, r, rot, lev) {
-        const g = texCtx, s = params.patScale * (params.texture ? Math.max(0.5, Math.pow(0.8, lev - 1)) : 1);   // tile px -> cells: forms must stay wider than the reaction's ~8-cell wavelength
+    function texDisc(x, y, r, rot, id) {      // taller boxes wear the image larger, their children finer
+        const g = texCtx, s = params.patScale * (params.texture ? 0.4 + 0.15 * lvOf(id) : 1);   // tile px -> cells: forms must stay wider than the reaction's ~8-cell wavelength
         texPat.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(rot * 57.29578).scaleSelf(s));
         g.fillStyle = texPat; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
     }
-    function texShape(id, x, y, rot, lev) {
+    function texShape(id, x, y, rot) {
         if (id === EMPTY) return;
         const L = layout(id), k = UNIT / CELL, r = L.R * k, g = texCtx;
-        texDisc(x, y, r, rot, lev);
+        texDisc(x, y, r, rot, id);
         const c = Math.cos(rot), sn = Math.sin(rot);
-        for (const ch of L.ch) texShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k, rot * 0.6 + 0.4, lev + 1);
+        for (const ch of L.ch) texShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k, rot * 0.6 + 0.4);
     }
     function texDot(x, y, r) { texCtx.fillStyle = '#fff'; texCtx.beginPath(); texCtx.arc(x, y, r, 0, TAU); texCtx.fill(); }
 
@@ -1163,17 +1182,17 @@
         if (rc < 0.5) return;
         if (rc < 7 || (o.view === EMPTY && !o.kids.length)) texDot(ox, oy, (o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7)) * scale);
         else {
-            texDisc(ox, oy, rc, o.rot, 1);
+            texDisc(ox, oy, rc, o.rot, o.view);
             for (const k of o.kids) {
                 if (k.dying || k.tw) continue;
                 const w = toWorld(o, k.x, k.y);
-                texShape(k.id, w.x / CELL, w.y / CELL, k.rot, 2);
+                texShape(k.id, w.x / CELL, w.y / CELL, k.rot);
             }
         }
         for (const k of o.kids) {                       // a child in transit wears its own patch
             if (k.dying || !k.tw) continue;
             const w = toWorld(o, k.x, k.y), R = footR(k.id);
-            if (R < 7) texDot(w.x / CELL, w.y / CELL, R); else texShape(k.id, w.x / CELL, w.y / CELL, k.rot, 2);
+            if (R < 7) texDot(w.x / CELL, w.y / CELL, R); else texShape(k.id, w.x / CELL, w.y / CELL, k.rot);
         }
     }
 
@@ -1192,15 +1211,6 @@
         for (let y = Math.max(1, cy - r | 0); y <= Math.min(N - 2, cy + r | 0); y++)
             for (let x = Math.max(1, cx - r | 0); x <= Math.min(N - 2, cx + r | 0); x++) { s += V[y * N + x]; n++; }
         return n ? s / n : 0;
-    }
-
-    // dark parts of the image that hold no ink yet get a seed, so every form can grow
-    function seedImage() {
-        for (let n = 0; n < 200; n++) {
-            const x = 4 + (random() * (N - 8) | 0), y = 4 + (random() * (N - 8) | 0), i = y * N + x;
-            if (!growMask[i] || meanV(x, y, 3) > 0.01) continue;    // only where no ink is near
-            seed(x, y, 1.6, 1);
-        }
     }
 
     // bilinear upsample with a soft threshold: crisp, anti-aliased black and white
@@ -1297,6 +1307,7 @@
         for (const o of objs) {
             const kk = 0.03 * (1 - 0.75 * params.visc) * (o.ease ? o.ease / 0.12 : 1), c = 2 * Math.sqrt(kk);
             o.vx += (toPx(o.sx) - o.x) * kk - o.vx * c; o.vy += (toPx(o.sy) - o.y) * kk - o.vy * c;
+            capSpeed(o);
             o.x += o.vx; o.y += o.vy;
             if (o.ease) o.ease = o.ease < 0.12 ? o.ease * 1.03 : 0;
             turn(o);
@@ -1308,8 +1319,17 @@
     function turn(o) {
         if (o.rotT === undefined) return;
         const d = Math.atan2(Math.sin(o.rotT - o.rot), Math.cos(o.rotT - o.rot));
-        o.rot += d * 0.1;
+        const m = vmax() / Math.max(1, radiusOf(o));      // the rim moves no faster than a body may
+        o.rot += Math.max(-m, Math.min(m, d * 0.1));
         if (Math.abs(d) < 1e-3) o.rotT = undefined;
+    }
+
+    // viscous medium: a body has a terminal speed, so ink (carried at most 3 cells a
+    // frame by the flow) can always keep up with the box it belongs to
+    const vmax = () => 2.5 * (1 - 0.6 * params.visc);
+    function capSpeed(o) {
+        const v = Math.hypot(o.vx, o.vy), m = vmax();
+        if (v > m) { o.vx *= m / v; o.vy *= m / v; }
     }
 
     function physics() {
@@ -1349,10 +1369,12 @@
             if (o.y < lo) o.vy += (lo - o.y) * 0.05; if (o.y > hi) o.vy -= (o.y - hi) * 0.05;
         }
         for (const o of objs) {
-            o.vx *= 0.9; o.vy *= 0.9;
+            o.vx *= 0.9 - 0.1 * params.visc; o.vy *= 0.9 - 0.1 * params.visc;
+            capSpeed(o);
             o.x += o.vx; o.y += o.vy;
             if (o.goto) {      // gliding to a merger's centre of mass
-                o.x += (o.goto.x - o.x) * 0.05; o.y += (o.goto.y - o.y) * 0.05;
+                const gx = (o.goto.x - o.x) * 0.05, gy = (o.goto.y - o.y) * 0.05, gl = Math.hypot(gx, gy), m = vmax();
+                o.x += gl > m ? gx * m / gl : gx; o.y += gl > m ? gy * m / gl : gy;
                 if (Math.hypot(o.goto.x - o.x, o.goto.y - o.y) < 1) o.goto = null;
             }
             turn(o);
@@ -1372,7 +1394,6 @@
             stepFlow();
             stepField(params.steps);
             if (frameCount % 8 === 0) tendSeeds();
-            if (params.look === 'image' && texPat && frameCount % 6 === 0) seedImage();
         }
         render();
         if (frameCount % 10 === 0) caption();
