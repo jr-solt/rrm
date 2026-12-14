@@ -161,18 +161,25 @@
                     <label for="look">Pattern</label>
                     <select id="look" onchange="setLook(this.value)">
                         <option value="gs">Grown: Gray-Scott reaction-diffusion</option>
-                        <option value="image">Your image</option>
+                        <option value="star">Shape: star</option>
+                        <option value="heart">Shape: heart</option>
+                        <option value="flower">Shape: flower</option>
+                        <option value="ring">Shape: ring</option>
+                        <option value="plus">Shape: plus</option>
+                        <option value="crescent">Shape: crescent</option>
+                        <option value="spiral">Shape: spiral</option>
+                        <option value="image">Shape: your image</option>
                     </select>
                     <div class="button-row" style="margin-top:8px">
                         <button class="button ghost" style="grid-column: 1 / -1" onclick="document.getElementById('pattern-file').click()">Upload pattern image…</button>
                     </div>
                     <input type="file" id="pattern-file" accept="image/*" style="display:none" onchange="if (this.files[0]) loadPattern(this.files[0]); this.value = ''">
-                    <div class="hint">Or drop an image on the square. Its forms become the blobs: tiled inside every box, its dark parts let the reaction grow ink and its light parts starve it, so the ink grows into its shapes; nested boxes wear it finer. Nothing is uploaded anywhere: it stays in your browser.</div>
+                    <div class="hint">With a shape, every blob grows in that shape, scaled to its box and turning with it; its children cut holes of the same shape, and theirs ink again. Upload or drop any image on the square: its dark (or, on a dark background, light) form is found and cropped automatically. It stays in your browser.</div>
                 </div>
                 <div class="control-group" id="patScale-group" style="opacity:0.4">
-                    <label for="patScale">Pattern size</label>
+                    <label for="patScale">Shape size</label>
                     <div class="slider-container">
-                        <input type="range" id="patScale" min="0.3" max="3" step="0.05" value="1" oninput="updateParam('patScale', this.value)">
+                        <input type="range" id="patScale" min="0.5" max="2" step="0.05" value="1" oninput="updateParam('patScale', this.value)">
                         <span class="value-display" id="patScale-value">1</span>
                     </div>
                 </div>
@@ -961,19 +968,16 @@
             return true;
         });
         const d = g.getImageData(0, 0, N, N).data;
-        const td = params.look === 'image' && texPat ? paintTex() : null;
+        const td = inkTile ? paintTex() : null;
         for (let i = 0, p = 0; i < N * N; i++, p += 4) {
             const lev = Math.round(d[p] / 32);
             const r = d[p + 1] > 0 && lev === 0 ? SPOT : lev === 0 ? DEAD : params.texture ? REG[Math.min(4, lev)] : PURE;
-            FmT[i] = r[0]; KmT[i] = r[1]; growMask[i] = 0; src[i] = 0;
-            // your image: inside a membrane, its dark parts grow ink and its light parts kill it,
-            // so the reaction grows blobs in the image's forms (edges stay soft, as grown)
-            if (td && lev > 0 && td[p + 3] > 0) {
-                let t = (td[p] / 255 - 0.3) / 0.4; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
-                const G = GROW;
-                FmT[i] = DEAD[0] + (G[0] - DEAD[0]) * t; KmT[i] = DEAD[1] + (G[1] - DEAD[1]) * t;
-                growMask[i] = t > 0.8 ? 1 : 0;
-                src[i] = 0.002 * t;      // a trickle of activator: nucleates ink where the form can hold it, stays invisible where not
+            FmT[i] = r[0]; KmT[i] = r[1]; src[i] = 0;
+            // shapes: the picture alone decides; its dark parts grow ink, the rest starves it
+            if (td && i % N > 2 && i % N < N - 3 && i > 3 * N && i < N * (N - 3)) {   // not on the dish's rim
+                let t = (td[p] / 255 - 0.35) / 0.3; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
+                FmT[i] = DEAD[0] + (GROW[0] - DEAD[0]) * t; KmT[i] = DEAD[1] + (GROW[1] - DEAD[1]) * t;
+                src[i] = 0.006 * t;      // a trickle of activator nucleates ink inside the shape
             }
         }
         // cells ease toward their new regime over about a second: children go in and out of
@@ -1102,8 +1106,8 @@
     // A box whose ink died gets a seed; if that seed dies too, the next one waits twice as
     // long, so a box its regime cannot sustain doesn't blink on and off.
     function tendSeeds() {
+        if (inkTile) return;      // shapes nucleate themselves
         for (const o of objs) {
-            if (params.look === 'image' && texPat && radiusOf(o) / CELL >= 7) continue;   // the image seeds its own forms
             if (o.seedAt && frameCount < o.seedAt) continue;
             const cx = o.x / CELL | 0, cy = o.y / CELL | 0, r = Math.max(2, radiusOf(o) / CELL * 0.6 | 0);
             let sum = 0, n = 0;
@@ -1120,88 +1124,134 @@
     }
 
     // ═══════════════════════════════════════════════════════════════════════
-    // IMAGE PATTERN. An uploaded image, tiled as ink (dark = ink), fills each membrane in
-    // its own frame, finer with depth. The ink field V relaxes toward it where there are
-    // boxes and fades elsewhere, and the fluid still carries it, so it flows and re-forms.
+    // SHAPES. Every blob grows in the shape of a picture (a preset or your image), scaled to
+    // the box and turning with it; its children cut holes of the same shape, their children
+    // ink again. Dark parts let the reaction grow ink, light parts starve it, so the edges
+    // stay grown and soft. A faint trickle of activator nucleates the ink inside the shape.
     // ═══════════════════════════════════════════════════════════════════════
-    let tile = null, texPat = null, texCv, texCtx, growMask = new Uint8Array(N * N), src = new Float32Array(N * N);
+    let inkTile = null, holeTile = null, userTile = null, texCv, texCtx, src = new Float32Array(N * N);
+    const SHAPES = ['star', 'heart', 'flower', 'ring', 'plus', 'crescent', 'spiral'];
+
+    function drawShape(name) {             // black on white, 160 px
+        const c = document.createElement('canvas'); c.width = c.height = 160;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, 160, 160);
+        g.fillStyle = '#000'; g.strokeStyle = '#000'; g.translate(80, 80); g.beginPath();
+        if (name === 'star') for (let i = 0; i < 10; i++) { const r = i % 2 ? 34 : 78, a = i * Math.PI / 5 - Math.PI / 2; g.lineTo(r * Math.cos(a), r * Math.sin(a)); }
+        else if (name === 'heart') for (let i = 0; i < 100; i++) {
+            const t = i / 100 * TAU;
+            g.lineTo(4.6 * 16 * Math.sin(t) ** 3, -4.6 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) - 10);
+        }
+        else if (name === 'flower') { for (let i = 0; i < 6; i++) { const a = i * TAU / 6; g.moveTo(46 * Math.cos(a) + 30, 46 * Math.sin(a)); g.arc(46 * Math.cos(a), 46 * Math.sin(a), 30, 0, TAU); } g.moveTo(30, 0); g.arc(0, 0, 30, 0, TAU); }
+        else if (name === 'ring') { g.arc(0, 0, 78, 0, TAU); g.moveTo(38, 0); g.arc(0, 0, 38, 0, TAU, true); }
+        else if (name === 'plus') { g.rect(-24, -78, 48, 156); g.rect(-78, -24, 156, 48); }
+        else if (name === 'crescent') { g.arc(0, 0, 78, 0, TAU); g.moveTo(66, -22); g.arc(30, -22, 62, 0, TAU, true); }
+        else if (name === 'spiral') {
+            g.lineWidth = 30; g.lineCap = 'round';
+            for (let i = 0; i <= 120; i++) { const t = i / 120 * 3.2 * Math.PI, r = 8 + t * 6.6; g.lineTo(r * Math.cos(t), r * Math.sin(t)); }
+            g.stroke(); return c;
+        }
+        g.fill('evenodd');
+        return c;
+    }
+
+    // picture -> two square tiles: ink (white, alpha = ink) and hole (black, alpha = ink).
+    // Any image works: contrast is stretched, the threshold is found from the image (Otsu),
+    // a mostly dark image is read as light-on-dark and flipped, and it is cropped to its shape.
+    function makeTiles(src0) {
+        const sc = 160 / Math.max(src0.width, src0.height);
+        const w = Math.max(8, Math.round(src0.width * sc)), h = Math.max(8, Math.round(src0.height * sc));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(src0, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h).data, n = w * h, ink = new Float32Array(n);
+        let lo = 255, hi = 0;
+        for (let i = 0, p = 0; i < n; i++, p += 4) {           // transparent counts as paper
+            const a = d[p + 3] / 255, L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) * a + 255 * (1 - a);
+            ink[i] = 255 - L; lo = Math.min(lo, ink[i]); hi = Math.max(hi, ink[i]);
+        }
+        const hist = new Float64Array(256);
+        for (let i = 0; i < n; i++) { ink[i] = 255 * (ink[i] - lo) / Math.max(1, hi - lo); hist[ink[i] | 0]++; }
+        let sum = 0, sB = 0, wB = 0, best = -1, T = 128;
+        for (let i = 0; i < 256; i++) sum += i * hist[i];
+        for (let i = 0; i < 256; i++) {                        // Otsu threshold
+            wB += hist[i]; if (!wB || wB === n) continue;
+            sB += i * hist[i];
+            const mB = sB / wB, mF = (sum - sB) / (n - wB), v = wB * (n - wB) * (mB - mF) ** 2;
+            if (v > best) { best = v; T = i + 0.5; }
+        }
+        let on = 0;
+        for (let i = 0; i < n; i++) if (ink[i] > T) on++;
+        const flip = on > 0.55 * n;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        const a = new Float32Array(n);
+        for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+            let t = 0.5 + (ink[i] - T) / 50; t = t < 0 ? 0 : t > 1 ? 1 : t;
+            a[i] = flip ? 1 - t : t;
+            if (a[i] > 0.5) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        }
+        if (x1 < 0) { x0 = y0 = 0; x1 = w - 1; y1 = h - 1; }
+        const S = Math.max(x1 - x0, y1 - y0) + 1, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        const mk = rgb => {
+            const t = document.createElement('canvas'); t.width = t.height = S;
+            const tg = t.getContext('2d'), id = tg.createImageData(S, S), o = id.data;
+            for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+                const sx = Math.round(cx - S / 2 + x), sy = Math.round(cy - S / 2 + y), q = (y * S + x) * 4;
+                o[q] = o[q + 1] = o[q + 2] = rgb;
+                o[q + 3] = sx >= 0 && sy >= 0 && sx < w && sy < h ? 255 * a[sy * w + sx] : 0;
+            }
+            tg.putImageData(id, 0, 0); return t;
+        };
+        return { ink: mk(255), hole: mk(0) };
+    }
 
     function loadPattern(file) {
         const img = new Image(), url = URL.createObjectURL(file);
-        img.onload = () => {
-            const sc = 160 / Math.max(img.width, img.height);
-            const w = Math.max(8, Math.round(img.width * sc)), h = Math.max(8, Math.round(img.height * sc));
-            const c = document.createElement('canvas'); c.width = w; c.height = h;
-            const g = c.getContext('2d', { willReadFrequently: true });
-            g.drawImage(img, 0, 0, w, h);
-            const id = g.getImageData(0, 0, w, h), d = id.data;
-            let lo = 255, hi = 0;
-            const lum = new Float32Array(w * h);
-            for (let i = 0, p = 0; i < w * h; i++, p += 4) {           // transparent counts as paper
-                const a = d[p + 3] / 255, L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) * a + 255 * (1 - a);
-                lum[i] = L; lo = Math.min(lo, L); hi = Math.max(hi, L);
-            }
-            for (let i = 0, p = 0; i < w * h; i++, p += 4) {           // contrast-stretched ink
-                const v = Math.round(255 * (1 - (lum[i] - lo) / Math.max(1, hi - lo)));
-                d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
-            }
-            g.putImageData(id, 0, 0);
-            tile = c; texPat = texCtx.createPattern(c, 'repeat');
-            URL.revokeObjectURL(url);
-            setLook('image');
-        };
+        img.onload = () => { userTile = makeTiles(img); URL.revokeObjectURL(url); setLook('image'); };
         img.onerror = () => URL.revokeObjectURL(url);
         img.src = url;
     }
 
     function setLook(v) {
-        if (v === 'image' && !tile) { document.getElementById('pattern-file').click(); v = 'gs'; }
+        if (v === 'image' && !userTile) { document.getElementById('pattern-file').click(); v = params.look === 'image' ? 'gs' : params.look; }
+        const t = v === 'image' ? userTile : SHAPES.includes(v) ? makeTiles(drawShape(v)) : null;
+        inkTile = t && t.ink; holeTile = t && t.hole;
         params.look = v;
         document.getElementById('look').value = v;
-        document.getElementById('patScale-group').style.opacity = v === 'image' ? 1 : 0.4;
+        document.getElementById('patScale-group').style.opacity = inkTile ? 1 : 0.4;
     }
 
-    // fill a disc with the tile, in a frame turning with rot; deeper membranes wear it finer
-    function texDisc(x, y, r, rot, id) {      // taller boxes wear the image larger, their children finer
-        const g = texCtx, s = params.patScale * (params.texture ? 0.4 + 0.15 * lvOf(id) : 1);   // tile px -> cells: forms must stay wider than the reaction's ~8-cell wavelength
-        texPat.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(rot * 57.29578).scaleSelf(s));
-        g.fillStyle = texPat; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    // one shape, centred at (x, y) cells with half-size R, turned by rot: ink at even depths,
+    // a hole at odd ones; its children follow, finer
+    function stampShape(id, x, y, R, rot, depth) {
+        if (R < 2.5) return;
+        const g = texCtx;
+        g.setTransform(1, 0, 0, 1, x, y); g.rotate(rot);
+        g.drawImage(depth % 2 ? holeTile : inkTile, -R, -R, 2 * R, 2 * R);
+        if (depth >= 3 || id === EMPTY) return;
+        const L = layout(id), k = UNIT / CELL, c = Math.cos(rot), sn = Math.sin(rot);
+        for (const ch of L.ch) stampShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k,
+                                          footR(ch.id) * 0.8 * params.patScale, rot * 0.6 + 0.4, depth + 1);
     }
-    function texShape(id, x, y, rot) {
-        if (id === EMPTY) return;
-        const L = layout(id), k = UNIT / CELL, r = L.R * k, g = texCtx;
-        texDisc(x, y, r, rot, id);
-        const c = Math.cos(rot), sn = Math.sin(rot);
-        for (const ch of L.ch) texShape(ch.id, x + (ch.x * c - ch.y * sn) * k, y + (ch.x * sn + ch.y * c) * k, rot * 0.6 + 0.4);
-    }
-    function texDot(x, y, r) { texCtx.fillStyle = '#fff'; texCtx.beginPath(); texCtx.arc(x, y, r, 0, TAU); texCtx.fill(); }
-
     function texObj(o, scale) {
-        const ox = o.x / CELL, oy = o.y / CELL, rc = radiusOf(o) / CELL * scale;
-        if (rc < 0.5) return;
-        if (rc < 7 || (o.view === EMPTY && !o.kids.length)) texDot(ox, oy, (o.view === EMPTY ? 3.4 : Math.max(3.4, rc * 0.7)) * scale);
-        else {
-            texDisc(ox, oy, rc, o.rot, o.view);
-            for (const k of o.kids) {
-                if (k.dying || k.tw) continue;
-                const w = toWorld(o, k.x, k.y);
-                texShape(k.id, w.x / CELL, w.y / CELL, k.rot);
-            }
-        }
-        for (const k of o.kids) {                       // a child in transit wears its own patch
-            if (k.dying || !k.tw) continue;
-            const w = toWorld(o, k.x, k.y), R = footR(k.id);
-            if (R < 7) texDot(w.x / CELL, w.y / CELL, R); else texShape(k.id, w.x / CELL, w.y / CELL, k.rot);
+        const ox = o.x / CELL, oy = o.y / CELL, R = Math.max(radiusOf(o) / CELL * 1.15 + 3, 9) * params.patScale * scale;   // the reaction rounds anything under ~4 cells
+        if (R < 1) return;
+        stampShape(EMPTY, ox, oy, R, o.rot, 0);
+        for (const k of o.kids) {
+            if (k.dying) continue;
+            const w = toWorld(o, k.x, k.y), kr = footR(k.id) * (k.tw ? 1.2 : 0.7) * params.patScale * scale;   // holes a little smaller than the child, so a full box stays a shape
+            stampShape(k.id, w.x / CELL, w.y / CELL, k.tw ? Math.max(kr * 1.25, 9 * params.patScale * scale) : kr, k.rot, k.tw ? 0 : 1);   // in transit: its own blob
         }
     }
 
-    // paint every box's tiled image (alpha: inside a membrane; red: ink) into texCtx
+    // paint every box's shape into texCtx: red = ink, over black (no ink)
     function paintTex() {
         const g = texCtx;
-        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, N, N);
+        g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
         for (const o of objs) texObj(o, o.grow === undefined ? 1 : 1 - (1 - o.grow) ** 2);
         const now = millis();
         for (const gh of ghosts) { const t = Math.min(1, (now - gh.t0) / 1400); texObj(gh.o, 1 - t * t); }
+        g.setTransform(1, 0, 0, 1, 0, 0);
         return g.getImageData(0, 0, N, N).data;
     }
 
