@@ -147,6 +147,14 @@
                 <div class="hint" style="margin:2px 0 12px 28px">Off: every box is one plain cluster, and only connectivity carries meaning.</div>
                 <label class="toggle"><input type="checkbox" id="invert" onchange="updateParam('invert', this.checked)"> White on black</label>
                 <div class="control-group" style="margin-top:14px">
+                    <label for="pull">Relation pull</label>
+                    <div class="slider-container">
+                        <input type="range" id="pull" min="0" max="1" step="0.05" value="0.8" oninput="updateParam('pull', this.value)">
+                        <span class="value-display" id="pull-value">0.8</span>
+                    </div>
+                    <div class="hint">Boxes that share a child shape, or hold a copy of each other, drift together; unrelated ones keep apart. At 0, position means nothing.</div>
+                </div>
+                <div class="control-group">
                     <label for="steps">Pattern speed</label>
                     <div class="slider-container">
                         <input type="range" id="steps" min="2" max="24" step="1" value="12" oninput="updateParam('steps', this.value)">
@@ -199,6 +207,7 @@
                 <ul class="legend">
                     <li><i style="background:#141413"></i><span><b>One cluster, one box.</b> Each connected patch is a free object; small boxes and bare leaves are lone dots.</span></li>
                     <li><i style="background:#141413"></i><span><b>Texture is depth.</b> Ink darkens with nesting: one membrane deep grows thin maze, two coral, three labyrinth, four or more solid with pores.</span></li>
+                    <li><i style="background:#141413"></i><span><b>Near means related.</b> Boxes sit close in proportion to the child shapes they share, the relation every local move needs; unrelated families form separate colonies.</span></li>
                     <li><i style="background:#141413"></i><span><b>Fusion is engulf.</b> A guest drifts into a host and the two patterns knit together.</span></li>
                     <li><i style="background:#141413"></i><span><b>Pinching off is unwrap or bud.</b> A lobe separates and keeps growing on its own.</span></li>
                 </ul>
@@ -239,7 +248,8 @@
         speed: 1,
         texture: true,
         invert: false,
-        steps: 12
+        steps: 12,
+        pull: 0.8
     };
     const defaultParams = { ...params };
     const engulfK = () => Math.pow(10, params.engulfLog);
@@ -768,7 +778,7 @@
     }
 
     // A child in transit takes its own patch of the field with it: each frame the cells
-    // under it are shifted by its motion (bilinear), so its pattern slides and keeps reacting.
+    // under it are shifted by its motion, so its pattern slides and keeps reacting.
     // Cells it leaves clear only in empty space; inside a box they heal on their own.
     function advect() {
         for (const o of objs) for (const k of o.kids) {
@@ -778,8 +788,11 @@
                 if (meanV(px, py, R) < 0.04) seed(px, py, Math.min(R, 3), 0.7);
                 k.tw.lp = { x: px, y: py }; continue;
             }
-            shift(k.tw.lp.x, k.tw.lp.y, px, py, R);
-            k.tw.lp = { x: px, y: py };
+            // whole-cell steps: an exact copy, so the pattern never smears
+            const sx = Math.round(px - k.tw.lp.x), sy = Math.round(py - k.tw.lp.y);
+            if (!sx && !sy) continue;
+            shift(k.tw.lp.x, k.tw.lp.y, k.tw.lp.x + sx, k.tw.lp.y + sy, R);
+            k.tw.lp = { x: k.tw.lp.x + sx, y: k.tw.lp.y + sy };
         }
     }
 
@@ -881,7 +894,7 @@
         randomSeed(params.seed); noiseSeed(params.seed);
         rng = mulberry32(params.seed * 2654435761 >>> 0);
         S = new Store();
-        pairCache = new Map(); unaryCache = new Map(); adjCache = new Map();
+        pairCache = new Map(); unaryCache = new Map(); adjCache = new Map(); relCache = new Map();
         food = makeFood();
         objs = []; ghosts = []; uidN = 0;
         for (const f of food) for (let k = 0; k < 8; k++)
@@ -899,21 +912,52 @@
         UNIT += (target - UNIT) * 0.01;
     }
 
+    // Relation between two free shapes, 0..1: the children they share (RRM adjacency, the
+    // precondition of every local move), plus containment (one holds a copy of the other).
+    let relCache = new Map();
+    function relation(a, b) {
+        const key = a < b ? a + ',' + b : b + ',' + a;
+        let v = relCache.get(key);
+        if (v !== undefined) return v;
+        const ca = S.children(a), cb = S.children(b), wa = S.Wd[a], wb = S.Wd[b];
+        let shared = 0;
+        for (const [c, m] of ca) if (cb.has(c)) shared += Math.min(m, cb.get(c));
+        v = wa && wb ? shared / Math.sqrt(wa * wb) : 0;
+        if (cb.has(a) || ca.has(b)) v += 0.5;
+        v = Math.min(1, v);
+        relCache.set(key, v);
+        return v;
+    }
+
     function physics() {
-        const t = frameCount * 0.0016, n = objs.length, now = millis();
+        const t = frameCount * 0.0016, n = objs.length, now = millis(), pull = params.pull;
         for (let i = 0; i < n; i++) {
             const o = objs[i], r = radiusOf(o);
             const ang = noise(o.x * 0.002, o.y * 0.002, t) * TAU * 2.2;
-            const drift = 0.06 / Math.sqrt(0.6 + r / 18);
+            const drift = lerp(0.06, 0.025, pull) / Math.sqrt(0.6 + r / 18);
             o.vx += Math.cos(ang) * drift; o.vy += Math.sin(ang) * drift;
+            o.vx += (W / 2 - o.x) * 0.0003 * pull; o.vy += (W / 2 - o.y) * 0.0003 * pull;
             for (let j = i + 1; j < n; j++) {
                 const p = objs[j], rp = radiusOf(p);
-                const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 0.01, md = r + rp + 26;
+                const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 0.01, md = r + rp + 46;
+                const mo = r * r + 30, mp = rp * rp + 30, tot = mo + mp;
+                let f = 0;
                 if (d < md) {     // keep a clear gap so separate boxes stay separate clusters
                     const kin = (o.parent === p.uid && now - o.born < 1800) || (p.parent === o.uid && now - p.born < 1800);
-                    const f = Math.min((md - d) * 0.04, kin ? 0.16 : 2), mo = r * r + 30, mp = rp * rp + 30, tot = mo + mp;
-                    o.vx -= dx / d * f * mp / tot * 2; o.vy -= dy / d * f * mp / tot * 2;
-                    p.vx += dx / d * f * mo / tot * 2; p.vy += dy / d * f * mo / tot * 2;
+                    f = -Math.min((md - d) * 0.04, kin ? 0.16 : 2);
+                } else if (pull > 0) {
+                    const rel = relation(o.view, p.view);
+                    if (rel > 0) {             // related: a spring whose rest length shrinks as they share more
+                        const rest = md + (1 - rel) * 40;
+                        if (d > rest) f = Math.min((d - rest) * 0.007 * (0.3 + rel) * pull, 1.2);
+                    } else {                   // unrelated: push apart at mid range, so families separate
+                        const reach = md + 170;
+                        if (d < reach) f = -(reach - d) * 0.0016 * pull;
+                    }
+                }
+                if (f) {
+                    o.vx += dx / d * f * mp / tot * 2; o.vy += dy / d * f * mp / tot * 2;
+                    p.vx -= dx / d * f * mo / tot * 2; p.vy -= dy / d * f * mo / tot * 2;
                 }
             }
             const lo = MARGIN + r, hi = W - MARGIN - r;
@@ -979,7 +1023,7 @@
     // ═══════════════════════════════════════════════════════════════════════
     // UI HANDLERS
     // ═══════════════════════════════════════════════════════════════════════
-    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps'];
+    const SLIDERS = ['engulfLog', 'inflow', 'outflow', 'speed', 'steps', 'pull'];
     function fmt(name, v) {
         if (name === 'engulfLog') return Math.pow(10, v).toFixed(2);
         if (name === 'speed') return (+v).toFixed(1);
